@@ -13,6 +13,26 @@ como una banda de 500 réplicas, nunca como un número solo.
 
 **[Probar root](https://root-landing.onrender.com)**
 
+## Resultado en Platanus Hack 26
+
+<img align="right" width="330" src="docs/resultados-evaluacion.svg" alt="Resultados de la evaluación general: 45.5/100, promedio de equipos 52.9">
+
+**45.5/100** en la evaluación general (promedio de equipos: 52.9). Ejecución **69.8**, puesto
+**#11 de 48** (top 23 %). Originalidad 20.4, ambición 39.6, aspecto técnico 50.5 e impacto 39.6.
+
+No lo escondemos: construimos mejor de lo que comunicamos. El motor de simulación, la validación
+fuera de muestra y las bandas de 500 réplicas son ingeniería real; en un hackatón de IA, el jurado
+puntúa lo que la demo muestra, no lo que el repositorio demuestra. La originalidad fue el golpe más
+duro: el ecosistema chileno viene mucho más adelante de lo que esperábamos y, frente a 48 equipos,
+la idea no sonó nueva. La ambición y el impacto quedaron empatados en 39.6, y —según nuestra
+lectura— el aspecto técnico pagó no haber puesto la IA en el centro: el motor es una simulación
+calibrada y la IA solo interpreta el caso.
+
+Lectura completa, con lo que aprendimos y lo que haríamos distinto:
+[`docs/evaluacion-hackaton.md`](docs/evaluacion-hackaton.md).
+
+<br clear="right" />
+
 Qué simula y qué mide:
 
 - **Aire.** PM2,5 por comuna y año según los planes de descontaminación, con el aire moviéndose

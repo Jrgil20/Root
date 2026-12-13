@@ -17,3 +17,4 @@ Los pesos suman 100.
 ## Ver también
 
 - [`track-simulations.md`](./track-simulations.md): criterios oficiales del track Simulations.
+- [`evaluacion-hackaton.md`](./evaluacion-hackaton.md): resultados reales del equipo y lectura honesta de cada criterio.
