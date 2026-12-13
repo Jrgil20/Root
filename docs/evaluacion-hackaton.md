@@ -6,7 +6,7 @@
 
 ![Resultados de la evaluación general: 45.5/100, promedio de equipos 52.9](./resultados-evaluacion.png)
 
-*Tarjeta de resultados publicada por la organización.*
+*Captura de la tarjeta de resultados de la organización.*
 
 ## Ficha
 
