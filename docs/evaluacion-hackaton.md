@@ -4,9 +4,9 @@
 > es la lectura del equipo sobre cómo nos fue, con los números completos a la vista. Incluye lo que
 > nos gustó y lo que no.
 
-![Resultados de la evaluación general: 45.5/100, promedio de equipos 52.9](./resultados-evaluacion.svg)
+![Resultados de la evaluación general: 45.5/100, promedio de equipos 52.9](./resultados-evaluacion.png)
 
-*Réplica vectorial de la tarjeta original; los puntajes son los publicados por la organización.*
+*Tarjeta de resultados publicada por la organización.*
 
 ## Ficha
 

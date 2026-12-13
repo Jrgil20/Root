@@ -15,7 +15,7 @@ como una banda de 500 réplicas, nunca como un número solo.
 
 ## Resultado en Platanus Hack 26
 
-<img align="right" width="330" src="docs/resultados-evaluacion.svg" alt="Resultados de la evaluación general: 45.5/100, promedio de equipos 52.9">
+<img align="right" width="330" src="docs/resultados-evaluacion.png" alt="Resultados de la evaluación general: 45.5/100, promedio de equipos 52.9">
 
 **45.5/100** en la evaluación general (promedio de equipos: 52.9). Ejecución **69.8**, puesto
 **#11 de 48** (top 23 %). Originalidad 20.4, ambición 39.6, aspecto técnico 50.5 e impacto 39.6.
