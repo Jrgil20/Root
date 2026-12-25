@@ -76,3 +76,32 @@ Resumen técnico de los cambios aplicados para acelerar el simulador Monte Carlo
 - `.venv/bin/python -m pytest -q`: **339/339 passed**.
 - `.venv/bin/ruff check` sobre todos los archivos Python modificados: **All checks passed!**
 - Smoke test en navegador de `/` y `/simulador/`: sin errores de consola, entrada directa al hero tras la primera visita, ventana de chat inmediata con **Cancelar** / `Escape`, `VistaFuentes` legible con 15 fuentes, `Mudanzas` rápido y metadatos DGA/(CR)2 en `Agua`.
+
+## 5. Qué se sacrificó y en qué difiere de la versión entregada (`01ec032`)
+
+Comparación directa entre la versión entregada al hackatón (`01ec032`) y `main` tras las optimizaciones (`606aef2`):
+
+| Aspecto | Entregado (`01ec032`) | Actual (`main`) | Qué se sacrificó / impacto |
+| --- | --- | --- | --- |
+| **Intro de scroll en `web/`** | `200vh` en cada carga | Solo 1.ª visita (`localStorage` `root:intro-vista`; `?intro` la repite, `?directo` la salta) | Quien vuelve no ve la animación de entrada; en navegación privada sin almacenamiento se salta. |
+| **Salida `web/` → `simulador/`** | Velo + vuelo de `1.560 ms`; también se disparaba con scroll hacia arriba / pinch | Navegación directa en `0 ms` solo desde **Entrar al simulador** | Se pierde la transición animada y el disparo por rueda (evita salidas accidentales). |
+| **Carga de `web/`** | Descargaba `detail.js` (`~2,3 MB`), decodificaba 62.777 calles OSM (`~32 ms`), corría worker (`~309 ms`) y globo a `60 fps` | Nada de eso se carga ni ejecuta; globo cacheado a `0 fps` en reposo | El panel oculto legacy con calles OSM quedó desconectado *(los archivos fuente de `~2,3 MB` siguen en el repo, fuera de `web/dist`)*. |
+| **Tipografía en `web/`** | `font-display: block` | `font-display: swap` | En redes muy lentas el logo `root.` puede cambiar brevemente de tipografía al cargar Figtree. |
+| **Splash y animaciones en `viz/`** | `Cargando.tsx` (`4.120–5.020 ms`), `SALIDA_MS = 520 ms`, `pegar`/`escena-entra`/`onb-entra`/`guia-late`, pulso en estaciones, brillo en ríos, `easeTo` y `--t-capa: 320 ms` | Sin `Cargando`, `--t-capa: 0ms`, `jumpTo`, ríos/estaciones estáticos y hover/foco en `100 ms` | Menos ornamento visual: sin animación de dibujo inicial, sin vuelo suave al cambiar de río ni brillo en el agua. |
+| **Ventana de chat (`Onboarding` en `viz/`)** | Sin `Cancelar` ni `Escape` | Abre directo sin splash, con **Cancelar** / `Escape` sin borrar el estado y `?directo` para saltarla | — (mejora sin pérdida funcional). |
+| **Fallback offline del mapa** | 2 intentos × `8 s` (`16 s`) | 1 intento × `3,5 s` | Con internet muy inestable puede pasar antes al mapa local/plano. |
+| **ABM `viz/` — secuencia PRNG** | Loop por agente (`~7,4M–10M` iteraciones) | Multinomial (`binomial`) + doble árbol Fenwick | **Misma distribución** y determinismo por semilla *desde ahora*, pero **no reproduce bit a bit** la trayectoria de `01ec032` para una misma semilla (`100` réplicas: `z = +1,70` en `redes`, `z = −0,47` en `fijo`; dif. media p50 `0,04–0,15 pp`). |
+| **ABM `viz/` — payload del worker** | Todo `ResultadoAbm` (`6,3 MB` / `8,4 MB` en `number` de 64 bits) | `simularReplicasCompacto()`: solo `ocupacion` (`Float32Array`, ~7 dígitos) y `saturadas` (`Uint8Array`) (`65 KB` / `85 KB` zero-copy) | Ya no viajan `flujos` individuales (`origen → destino`), nacimientos, defunciones ni población absoluta. Hoy la UI no los usa; si se necesitan, `simularReplicas()` completo sigue existiendo (`~61–70 ms`). |
+| **ABM `viz/` — fallback y legibilidad** | Sin Web Worker corría `6` réplicas; código simple | Corre `20` réplicas (coincide con el texto de la UI) y código más técnico (`BINV`/`BTRS`, doble Fenwick, buffers reutilizables) | Mayor complejidad de mantenimiento en `mudanzasAbm.ts`, aunque el fallback sigue siendo mucho más rápido (`~36–56 ms` vs `223–365 ms`). |
+| **Motor legacy `web/src/simulator/model.js`** | Box-Muller y `src` como `Array` | Marsaglia polar y `src` como `Float64Array` | Cambia la secuencia exacta por semilla (misma distribución `N(0,1)`) y `Array.isArray(src)` pasa a `false` (no entra al bundle de producción). |
+| **Python — `clima.degdays_above_25`** | Bucles + `round()` | `cumsum` + cuantiles ponderados + `np.round()` | **192 celdas** cambian en `±0,1` por reasociación `~1e-14` en bordes de redondeo. Aire, seguridad, hogares, aportes, promesas y trayectorias: **0 diferencias**. |
+| **Python — JSON y `meta.generado`** | `indent=1` (`2,64 MB`), sin fecha de generación | Compacto (`separators=(",", ":")`, `1,17–1,19 MB`) con `meta.generado` | Futuros diffs de git de `simulacion.json` quedan en una sola línea, y dos corridas en días distintos difieren en `meta.generado`. |
+| **Benchmark de `experiments.simular`** | `make simulate` completo documentado en `~15 s` *(sin medición aislada de `simular.py` antes del cambio)* | `experiments.simular`: **`4,20 s`** | Sin línea base aislada pre-cambio porque `numpy`/`scipy`/`pandas` no estaban instalados al inicio en la VM. |
+| **Datos y `VistaFuentes`** | 7 fuentes fijas sin fechas ni enlaces; `data/dga/manifest.json` podía sobrescribirse | 15 fuentes activas desde `fuentes.json` con enlaces, licencias, badges y comandos `make refresh` / `make viz-data`; `merge=True` falla ruidoso ante JSON corrupto | `RETC` y `SUBDERE` siguen mostrando `sin fecha registrada` hasta contar con `manifest.json` propio. |
+
+### Qué no se sacrificó
+- Las **500 réplicas** del modelo Python por escenario.
+- La **validación fuera de muestra** ni el contrato de `docs/plan-comunas.md`.
+- La **reproducibilidad por semilla** dentro de la versión actual.
+- La cobertura de pruebas: **`295/295`** en Vitest y **`339/339`** en pytest.
+
