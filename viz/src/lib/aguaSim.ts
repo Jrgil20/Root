@@ -98,30 +98,33 @@ export function resumirSim(agua: Pick<Agua, 'anios' | 'base' | 'sequia'>, e: Est
   const p90: number[] = []
   const probCritico: number[] = []
   const columna = new Float64Array(d.replicas)
+  const rachas = new Int32Array(d.replicas)
+  const tuvoRacha = new Uint8Array(d.replicas)
   let criticos = 0
+  let conRacha = 0
   for (let t = 0; t < d.largo; t++) {
     let n = 0
     for (let r = 0; r < d.replicas; r++) {
       const v = f(d.sorteo[r * d.largo + t]!)
       columna[r] = v
-      if (v < CORTE_CRITICO) n++
+      if (v < CORTE_CRITICO) {
+        n++
+        const rc = rachas[r]! + 1
+        rachas[r] = rc
+        if (rc >= 3 && tuvoRacha[r] === 0) {
+          tuvoRacha[r] = 1
+          conRacha++
+        }
+      } else {
+        rachas[r] = 0
+      }
     }
     criticos += n
     probCritico.push(n / d.replicas)
-    const orden = Float64Array.from(columna).sort()
-    p10.push(percentil(orden, 0.1))
-    p50.push(percentil(orden, 0.5))
-    p90.push(percentil(orden, 0.9))
-  }
-  let conRacha = 0
-  for (let r = 0; r < d.replicas; r++) {
-    let racha = 0
-    let maxima = 0
-    for (let t = 0; t < d.largo; t++) {
-      racha = f(d.sorteo[r * d.largo + t]!) < CORTE_CRITICO ? racha + 1 : 0
-      if (racha > maxima) maxima = racha
-    }
-    if (maxima >= 3) conRacha++
+    columna.sort()
+    p10.push(percentil(columna, 0.1))
+    p50.push(percentil(columna, 0.5))
+    p90.push(percentil(columna, 0.9))
   }
   return { p10, p50, p90, probCritico, aniosCriticos: criticos / d.replicas, racha3: conRacha / d.replicas }
 }

@@ -9,12 +9,14 @@
  * the edge of the disc however big it is.
  */
 
-type Point = { x: number; y: number; d: number };
+type Point = { x: number; y: number; ux: number; uy: number; d: number };
 type Branch = { pts: Point[]; width: number };
 /** Fragment knocked loose where a root passes; flies out and falls with gravity. */
 type Crumb = {
   x: number;
   y: number;
+  ux: number;
+  uy: number;
   d: number;
   vx: number;
   vy: number;
@@ -30,6 +32,11 @@ const MAIN_ROOTS = 9;
 const STEP = 0.012; // segment length, in screen diagonals
 const MAX_DEPTH = 3;
 const BASE_WIDTH = 13; // px, at the root's base on a ~1600px-diagonal screen
+
+function makePoint(x: number, y: number, d: number): Point {
+  const len = Math.hypot(x, y) || 1;
+  return { x, y, ux: x / len, uy: y / len, d };
+}
 
 // Small deterministic PRNG (mulberry32).
 function prng(seed: number) {
@@ -49,7 +56,7 @@ function generate(): { branches: Branch[]; maxD: number } {
   let maxD = 0;
 
   function grow(x: number, y: number, angle: number, width: number, d: number, depth: number) {
-    const pts: Point[] = [{ x, y, d }];
+    const pts: Point[] = [makePoint(x, y, d)];
     // Main roots run past the screen edge; side roots are shorter.
     const length = depth === 0 ? 0.9 + rand() * 0.2 : (0.18 + rand() * 0.3) / depth;
     const steps = Math.max(2, Math.round(length / STEP));
@@ -61,7 +68,7 @@ function generate(): { branches: Branch[]; maxD: number } {
       x += Math.cos(angle) * STEP;
       y += Math.sin(angle) * STEP;
       d += STEP;
-      pts.push({ x, y, d });
+      pts.push(makePoint(x, y, d));
       const along = i / steps;
       if (depth < MAX_DEPTH && i > 2 && rand() < 0.06 * (1 - along * 0.5)) {
         const side = rand() < 0.5 ? -1 : 1;
@@ -101,6 +108,8 @@ function generateCrumbs(branches: Branch[]): Crumb[] {
         crumbs.push({
           x: b.x,
           y: b.y,
+          ux: b.ux,
+          uy: b.uy,
           d: b.d,
           vx: Math.cos(angle) * speed,
           vy: Math.sin(angle) * speed - 0.015, // a small upward kick before falling
@@ -119,6 +128,8 @@ function generateCrumbs(branches: Branch[]): Crumb[] {
 
 const CRUMB_LIFE = 0.75; // distance (diagonals) a crumb lives after it breaks off
 const GRAVITY = 0.35;
+const TWO_PI = Math.PI * 2;
+const ALPHA_BUCKETS = 10;
 
 export type RootsColors = {
   root: string;
@@ -144,16 +155,23 @@ export function createRoots(canvas: HTMLCanvasElement, colors: RootsColors): Roo
   const ctx = canvas.getContext("2d")!;
   const { branches, maxD } = generate();
   const crumbs = generateCrumbs(branches);
+  // Reusable flat segment buckets grouped by rounded line width (0.5px steps).
+  const widthBuckets = new Map<number, number[]>();
+  const widthBucketUsed: number[] = [];
+  // Reusable crumb buckets grouped by (tone, alphaBucket).
+  const crumbBuckets: Crumb[][] = Array.from({ length: 3 * (ALPHA_BUCKETS + 1) }, () => []);
   let W = 0;
   let H = 0;
+  let D = 0;
 
   function fit() {
     const dpr = Math.min(devicePixelRatio || 1, 2);
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
-    if (w === W && h === H) return;
+    if (w === W && h === H && dpr === D) return;
     W = w;
     H = h;
+    D = dpr;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -170,24 +188,25 @@ export function createRoots(canvas: HTMLCanvasElement, colors: RootsColors): Roo
     const R = Math.hypot(W, H);
     const reach = grow * maxD;
     const scale = R / 1600;
-    const px = (p: Point) => {
-      const len = Math.hypot(p.x, p.y) || 1;
-      const push = r / len; // start at the disc's edge, not its center
-      return [x + p.x * R + p.x * push, y + p.y * R + p.y * push];
-    };
+    const baseScale = BASE_WIDTH * scale;
 
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = colors.root;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    for (const { pts, width } of branches) {
+    // Collect segments into width buckets (zero per-segment stroke calls).
+    widthBucketUsed.length = 0;
+    for (let b = 0; b < branches.length; b++) {
+      const branch = branches[b];
+      const pts = branch.pts;
       if (pts[0].d >= reach) continue;
       const last = pts.length - 1;
-      let [ax, ay] = px(pts[0]);
+      const invLast = 0.65 / last;
+      const bw = baseScale * branch.width;
+      const p0 = pts[0];
+      let ax = x + p0.x * R + p0.ux * r;
+      let ay = y + p0.y * R + p0.uy * r;
       for (let i = 1; i <= last; i++) {
         const p = pts[i];
         const prev = pts[i - 1];
-        let [bx, by] = px(p);
+        let bx = x + p.x * R + p.ux * r;
+        let by = y + p.y * R + p.uy * r;
         let done = false;
         if (p.d > reach) {
           // Partial tip segment, so growth is smooth rather than step by step.
@@ -196,42 +215,84 @@ export function createRoots(canvas: HTMLCanvasElement, colors: RootsColors): Roo
           by = ay + (by - ay) * t;
           done = true;
         }
-        // Taper along the branch and towards the growing tip.
-        const taper = 1 - (i / last) * 0.65;
-        const tip = Math.min(1, (reach - p.d) / 0.05 + 0.35);
-        ctx.lineWidth = Math.max(0.8, BASE_WIDTH * scale * width * taper * Math.max(0.35, tip));
-        ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
-        ctx.stroke();
+        // Taper along the branch and towards the growing tip; bucket to 0.5px width.
+        const taper = 1 - i * invLast;
+        const tip = Math.min(1, (reach - p.d) * 20 + 0.35);
+        const w = Math.max(0.8, bw * taper * (tip < 0.35 ? 0.35 : tip));
+        const key = Math.round(w * 2);
+        let segs = widthBuckets.get(key);
+        if (!segs) {
+          segs = [];
+          widthBuckets.set(key, segs);
+        }
+        if (segs.length === 0) widthBucketUsed.push(key);
+        segs.push(ax, ay, bx, by);
         if (done) break;
         ax = bx;
         ay = by;
       }
     }
 
-    // Crumbs on top: born when the root reaches them, then fly and fall.
-    for (const c of crumbs) {
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = colors.root;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (let k = 0; k < widthBucketUsed.length; k++) {
+      const key = widthBucketUsed[k];
+      const segs = widthBuckets.get(key)!;
+      ctx.lineWidth = key * 0.5;
+      ctx.beginPath();
+      for (let j = 0; j < segs.length; j += 4) {
+        ctx.moveTo(segs[j], segs[j + 1]);
+        ctx.lineTo(segs[j + 2], segs[j + 3]);
+      }
+      ctx.stroke();
+      segs.length = 0;
+    }
+
+    // Crumbs on top: bucket by tone and quantized fade so each group is one fill().
+    for (let i = 0; i < crumbs.length; i++) {
+      const c = crumbs[i];
       const age = reach - c.d;
       if (age <= 0 || age >= CRUMB_LIFE) continue;
-      const [bx, by] = px(c);
-      const cx = bx + c.vx * age * R;
-      const cy = by + (c.vy * age + 0.5 * GRAVITY * age * age) * R;
-      const size = c.size * scale;
-      const rot = c.rot + c.spin * age;
-      // Fully visible for most of the fall, fading only at the end.
-      ctx.globalAlpha = alpha * Math.min(1, (1 - age / CRUMB_LIFE) / 0.35);
-      ctx.fillStyle = colors.crumbs[c.tone];
-      ctx.beginPath();
-      c.shape.forEach((k, i) => {
-        const a = rot + (i / c.shape.length) * Math.PI * 2;
-        const vx = cx + Math.cos(a) * size * k;
-        const vy = cy + Math.sin(a) * size * k;
-        if (i === 0) ctx.moveTo(vx, vy);
-        else ctx.lineTo(vx, vy);
-      });
-      ctx.closePath();
-      ctx.fill();
+      const fade = Math.min(1, (1 - age / CRUMB_LIFE) / 0.35);
+      const ab = Math.round(fade * ALPHA_BUCKETS);
+      if (ab === 0) continue;
+      crumbBuckets[c.tone * (ALPHA_BUCKETS + 1) + ab].push(c);
+    }
+
+    for (let tone = 0; tone < 3; tone++) {
+      ctx.fillStyle = colors.crumbs[tone];
+      for (let ab = 1; ab <= ALPHA_BUCKETS; ab++) {
+        const list = crumbBuckets[tone * (ALPHA_BUCKETS + 1) + ab];
+        if (list.length === 0) continue;
+        ctx.globalAlpha = alpha * (ab / ALPHA_BUCKETS);
+        ctx.beginPath();
+        for (let i = 0; i < list.length; i++) {
+          const c = list[i];
+          const age = reach - c.d;
+          const bx = x + c.x * R + c.ux * r;
+          const by = y + c.y * R + c.uy * r;
+          const cx = bx + c.vx * age * R;
+          const cy = by + (c.vy * age + 0.5 * GRAVITY * age * age) * R;
+          const size = c.size * scale;
+          const rot = c.rot + c.spin * age;
+          const shape = c.shape;
+          const vn = shape.length;
+          const step = TWO_PI / vn;
+          for (let v = 0; v < vn; v++) {
+            const a = rot + v * step;
+            const rad = size * shape[v];
+            const vx = cx + Math.cos(a) * rad;
+            const vy = cy + Math.sin(a) * rad;
+            if (v === 0) ctx.moveTo(vx, vy);
+            else ctx.lineTo(vx, vy);
+          }
+          ctx.closePath();
+        }
+        ctx.fill();
+        list.length = 0;
+      }
     }
     ctx.globalAlpha = 1;
   }

@@ -23,7 +23,7 @@ pintadas encima con el color de su nivel. `src/components/Mapa.tsx` elige solo c
 | Mapa | De dónde sale | Cuándo se usa |
 |---|---|---|
 | Relieve en línea | Calles de OpenFreeMap y relieve de Mapterhorn (gratis, sin clave) | Siempre que haya internet |
-| Relieve local | Paquete predescargado en `viz/public/mapas/` (`npm run mapas`, unos 67 MB, fuera de git) | Si el estilo en línea no responde en dos intentos de 8 s |
+| Relieve local | Paquete predescargado en `viz/public/mapas/` (`npm run mapas`, unos 67 MB, fuera de git) | Si el estilo en línea no responde en 3,5 s |
 | Plano («Capas de papel») | SVG propio, sin teselas ni red (`MapaPapel.tsx`) | Si no hay red ni paquete, o si WebGL falla |
 
 - **Una red lenta no cambia de mapa:** el relieve se queda y pinta las teselas a medida que llegan. Solo se
@@ -61,9 +61,8 @@ de la DGA entre 1980 y 2017. Es medición histórica, no sale del modelo y no ca
 Todo reacciona al **estado del caudal**: el de lo que se mira dividido por lo normal de esa estación (su
 promedio 1980–2009). Con 85 % o más es normal (azul); entre 60 y 85 %, bajo (naranja); con menos, crítico
 (rojo). Ese color lo llevan el río, el punto de su estación, la cifra y cada barra de la serie. El mapa dibuja
-cada cauce con un ancho que crece con la raíz de su caudal y un brillo que corre aguas abajo y se apaga cuando
-el caudal es crítico; cada punto es una estación de la DGA y **late solo si su caudal está en nivel crítico**
-(la leyenda lo dice). Se puede mirar la megasequía 2010–2017 (lo primero que se ve), el promedio 1980–2017 o
+cada cauce con un ancho que crece con la raíz de su caudal y sin animaciones continuas; cada punto es una estación
+de la DGA (la leyenda explica los estados). Se puede mirar la megasequía 2010–2017 (lo primero que se ve), el promedio 1980–2017 o
 un año, y «Ver año por año» los recorre. La hoja muestra además el régimen (de deshielo o de lluvia, por el
 mes de más agua) y la variabilidad. En el mapa en relieve los ríos con nombre salen de `geo/rios_rm.geojson` y no de las teselas del mapa base,
 que a algunos niveles de zoom traen esos cauces sin nombre; la red fina de fondo sí es la de las teselas. Ancho,
@@ -112,7 +111,9 @@ por comuna que hoy no existe. El caudal sí tiene datos y se ve en Climático �
 Ya en el mapa, «Ajustar pesos» abre el peso de las siete variables (0 a 10; subir una en 0 la enciende) y el rango que se acepta: para el aire,
 la norma chilena o las metas de la OMS; para seguridad y crecimiento, cortes sobre los datos de la región. Las
 tres de menor riesgo salen solo de las comunas que cumplen todos los rangos, y la ficha marca «Fuera de tu
-rango» donde corresponde. Con `?directo` en la dirección la entrada no aparece.
+rango» donde corresponde. La entrada abre directo sin pantalla de espera ni animaciones de entrada/salida,
+se puede cerrar al instante con «Cancelar» o `Escape` (sin borrar el estado actual) y reabrir desde el botón
+«Personalizar caso» del encabezado. Con `?directo` en la dirección la entrada no aparece.
 
 La explicación la arma la propia interfaz con los números del índice (`src/lib/onboarding.ts`). Si al construir
 se define `VITE_GUIA_URL` con la dirección de un intermediario propio y la persona escribió su caso, se le pide
@@ -137,9 +138,11 @@ a ese intermediario un texto redactado por un modelo de lenguaje (`src/lib/guia.
 
 `web/` (la landing) y `viz/` se publican como un solo sitio: `npm run build` en `web/` construye la landing,
 construye esta interfaz con `VITE_INICIO_URL=../` y la copia a `web/dist/simulador`
-(`web/scripts/incluir-simulador.mjs`). En la landing, al terminar el scroll queda la introducción con el botón «Entrar al simulador» (o un gesto nuevo de seguir bajando): el globo vuela hacia la región y se
-abre `simulador/`; aquí, la marca «root» vuelve a la landing. Para probar el paso en desarrollo, correr esta
-interfaz con `npm run dev -- --port 5174` y la landing con `npm run dev` (su `.env.development` apunta a ese puerto).
+(`web/scripts/incluir-simulador.mjs`). En la landing, la animación de scroll inicial se muestra solo en la
+primera visita (`localStorage` `root:intro-vista`; `?intro` la repite y `?directo` la salta). El botón
+«Entrar al simulador» navega de inmediato (`0 ms`) a `simulador/`; aquí, la marca «root» vuelve a la landing.
+Para probar el paso en desarrollo, correr esta interfaz con `npm run dev -- --port 5174` y la landing con
+`npm run dev` (su `.env.development` apunta a ese puerto).
 
 ### Cómo correrla
 
@@ -204,12 +207,6 @@ Las tres reales vienen de `viz/public/datos/inversion.json` (`python -I datos/vi
 indicador que cubre menos de la mitad de las comunas o vale lo mismo en todas no entra (por eso no se usa
 la amenaza de sequía de ARClim de ese archivo: solo 9 comunas, todas en 1,0).
 
-### Pantalla de espera
-
-Entre la entrada y el mapa (`src/components/Cargando.tsx`) se listan cinco pasos y la región se dibuja al ritmo
-de ellos: contornos, ríos, comunas con plan y color de riesgo. Dos pasos esperan algo real (la lectura del caso
-y que el mapa tenga algo que mostrar); el tope es de 14 s.
-
 ### Dónde van los datos
 
 | Archivo | Quién lo pone | Qué pasa si falta |
@@ -218,6 +215,7 @@ y que el mapa tenga algo que mostrar); el tope es de 14 s.
 | `viz/public/datos/lena.json` | `datos/viz/build_lena.py` | La vista La leña lo dice en palabras |
 | `viz/public/datos/demografia.json` | `python -m experiments.exportar_demografia` | La vista Las mudanzas no aparece. Es la simulación por agentes de `docs/modelo-mudanzas-abm.md`: corre en un Web Worker (`src/lib/abm.worker.ts`), 20 corridas por cambio, y el mapa pinta la ocupación de la vivienda |
 | `viz/public/datos/caudales.json` y `viz/public/geo/rios_rm.geojson` | `python -m datos.dga.fetch_caudales` y después `python -m datos.dga.rios_teselas` (DGA compilado por CR2, CC0; cauces de OpenStreetMap, ODbL, leídos de las teselas de OpenFreeMap) | La sección El agua no aparece; sin el segundo archivo se ven las estaciones sin ríos |
+| `viz/public/datos/fuentes.json` | `make fuentes` (`python3 -I datos/viz/build_fuentes.py`, también dentro de `make viz-data`) | `VistaFuentes` usa un catálogo mínimo de respaldo sin fechas de descarga |
 | `viz/public/geo/comunas_rm.geojson` | Frente de cartografía | Cada comuna se dibuja como un círculo en su lat/lon |
 
 Si el JSON no cumple el contrato (`docs/plan-comunas.md`), la página muestra un estado de error con la

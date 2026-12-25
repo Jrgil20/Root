@@ -60,6 +60,15 @@ export async function cargarInversion(): Promise<unknown> {
   }
 }
 
+/** Catálogo unificado de fuentes y fechas de actualización (datos/fuentes.json); null si no existe. */
+export async function cargarFuentes(): Promise<unknown> {
+  try {
+    return await leerJson('datos/fuentes.json')
+  } catch {
+    return null
+  }
+}
+
 /** Polígonos de las comunas; null si no existen todavía. */
 export async function cargarGeo(): Promise<unknown> {
   try {

@@ -4,6 +4,8 @@
  * Generator: mulberry32 (32-bit state, period 2^32), plenty for ~10^6 draws per run.
  * Poisson: Knuth's multiplication method for small lambda and Hörmann's PTRS (transformed
  * rejection with squeeze, exact) for lambda ≥ 30.
+ * Binomial: sequential inversion (BINV) for np < 12 and Hörmann's BTRS (transformed rejection
+ * with squeeze, exact) for np ≥ 12, using p ↔ 1 − p symmetry when p > 0.5.
  */
 
 export interface Prng {
@@ -11,6 +13,8 @@ export interface Prng {
   uniform(): number
   /** Poisson(lambda) draw; 0 when lambda ≤ 0. */
   poisson(lambda: number): number
+  /** Binomial(n, p) draw; exact, seeded. */
+  binomial(n: number, p: number): number
   /** Fisher–Yates shuffle in place. */
   barajar(xs: { length: number; [i: number]: number }): void
   /** Index drawn with probability proportional to `pesos[i]`; −1 when every weight is 0. */
@@ -71,9 +75,67 @@ export function crearPrng(semilla: number): Prng {
     }
   }
 
+  const binomialGeom = (n: number, p: number) => {
+    const logq = Math.log(1 - p)
+    if (!(logq < 0)) return 0
+    let pos = -1
+    let k = 0
+    for (;;) {
+      pos += 1 + Math.floor(Math.log(1 - uniform()) / logq)
+      if (pos >= n) return k
+      k++
+    }
+  }
+
+  const binomialInv = (n: number, p: number) => {
+    const q = 1 - p
+    let t = Math.pow(q, n)
+    if (!(t > 0)) return binomialGeom(n, p)
+    const r = p / q
+    let u = uniform()
+    let k = 0
+    while (u > t && k < n && t > 0) {
+      u -= t
+      k++
+      t *= ((n - k + 1) * r) / k
+    }
+    return k
+  }
+
+  const binomialBtrs = (n: number, p: number) => {
+    const q = 1 - p
+    const spq = Math.sqrt(n * p * q)
+    const b = 1.15 + 2.53 * spq
+    const a = -0.0873 + 0.0248 * b + 0.01 * p
+    const c = n * p + 0.5
+    const vr = 0.92 - 4.2 / b
+    const alpha = (2.83 + 5.1 / b) * spq
+    const lpq = Math.log(p / q)
+    const m = Math.floor((n + 1) * p)
+    const h = logGamma(m + 1) + logGamma(n - m + 1)
+    for (;;) {
+      const u = uniform() - 0.5
+      const v = uniform()
+      const us = 0.5 - Math.abs(u)
+      if (us <= 0) continue
+      const k = Math.floor(((2 * a) / us + b) * u + c)
+      if (k < 0 || k > n) continue
+      if (us >= 0.07 && v <= vr) return k
+      if (Math.log((v * alpha) / (a / (us * us) + b)) <= h - logGamma(k + 1) - logGamma(n - k + 1) + (k - m) * lpq) return k
+    }
+  }
+
+  const binomial = (n: number, p: number): number => {
+    if (!Number.isFinite(n) || !Number.isFinite(p) || n <= 0 || p <= 0) return 0
+    if (p >= 1) return Math.floor(n)
+    if (p > 0.5) return n - binomial(n, 1 - p)
+    return n * p < 12 ? binomialInv(n, p) : binomialBtrs(n, p)
+  }
+
   return {
     uniform,
     poisson: (lambda) => (lambda <= 0 ? 0 : lambda < 30 ? poissonKnuth(lambda) : poissonPtrs(lambda)),
+    binomial,
     barajar(xs) {
       for (let i = xs.length - 1; i > 0; i--) {
         const j = Math.floor(uniform() * (i + 1))

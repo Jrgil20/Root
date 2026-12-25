@@ -14,7 +14,6 @@ import {
   areaAnillo,
   cajaDePoligonos,
   crearProyeccion,
-  interpolarVista,
   limitarVista,
   poligonoMayor,
   proyectarGeometria,
@@ -112,8 +111,6 @@ interface Prep {
 }
 
 const MARGEN = 0.045
-const DURACION_ENCUADRE = 750
-const facil = (t: number) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t))
 
 export function MapaPapel(p: PropsMapa) {
   const caja = useRef<HTMLDivElement>(null)
@@ -121,7 +118,6 @@ export function MapaPapel(p: PropsMapa) {
   const [tam, setTam] = useState({ w: 0, h: 0 })
   const [vista, setVista] = useState<Vista | null>(null)
   const vistaRef = useRef<Vista | null>(null)
-  const anim = useRef<number | null>(null)
   const [hover, setHover] = useState<{ i: number; x: number; y: number } | null>(null)
   const [foco, setFoco] = useState<number | null>(null)
   const arrastre = useRef<{ x: number; y: number; v: Vista; movido: boolean } | null>(null)
@@ -215,31 +211,12 @@ export function MapaPapel(p: PropsMapa) {
     setVista(v)
   }
 
-  // Encuadre: animado entre Gran Santiago y la región; al cambiar el tamaño, sin animación.
-  const ultimoTam = useRef(tam)
+  // Encuadre: instantáneo entre Gran Santiago y la región.
   useEffect(() => {
     if (tam.w === 0 || tam.h === 0) return
-    const fin = objetivo(p.encuadre)
-    const ini = vistaRef.current
-    const cambioTam = ultimoTam.current.w !== tam.w || ultimoTam.current.h !== tam.h
-    ultimoTam.current = tam
-    if (anim.current !== null) cancelAnimationFrame(anim.current)
-    if (!ini || cambioTam || p.reducido) {
-      fijar(fin)
-      return
-    }
-    const t0 = performance.now()
-    const paso = (ahora: number) => {
-      const t = Math.min(1, (ahora - t0) / DURACION_ENCUADRE)
-      fijar(interpolarVista(ini, fin, facil(t), tam.w, tam.h))
-      anim.current = t < 1 ? requestAnimationFrame(paso) : null
-    }
-    anim.current = requestAnimationFrame(paso)
-    return () => {
-      if (anim.current !== null) cancelAnimationFrame(anim.current)
-    }
+    fijar(objetivo(p.encuadre))
     // reencuadre fuerza volver al encuadre aunque no cambie
-  }, [p.encuadre, p.reencuadre, objetivo, tam, p.reducido])
+  }, [p.encuadre, p.reencuadre, objetivo, tam])
 
   // Rueda: zoom alrededor del puntero (listener no pasivo para poder evitar el desplazamiento de la página).
   useEffect(() => {
@@ -249,7 +226,6 @@ export function MapaPapel(p: PropsMapa) {
       e.preventDefault()
       const v = vistaRef.current
       if (!v) return
-      if (anim.current !== null) cancelAnimationFrame(anim.current)
       const r = el.getBoundingClientRect()
       fijar(limites(zoomEn(v, Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top)))
     }
@@ -269,7 +245,6 @@ export function MapaPapel(p: PropsMapa) {
       if (!a.movido && Math.hypot(dx, dy) > 4) {
         a.movido = true
         svgRef.current?.setPointerCapture(e.pointerId)
-        if (anim.current !== null) cancelAnimationFrame(anim.current)
       }
       if (a.movido) fijar(limites({ k: a.v.k, tx: a.v.tx + dx, ty: a.v.ty + dy }))
     }
@@ -287,12 +262,6 @@ export function MapaPapel(p: PropsMapa) {
 
   const v = vista
   const k = v?.k ?? 1
-  // Retraso del despegue: primero lo más cercano a la columna de la derecha.
-  const retraso = (c: Pt) => {
-    if (!v || tam.w === 0) return 0
-    const sx = c[0] * v.k + v.tx
-    return Math.round(Math.min(1, Math.max(0, (tam.w - sx) / tam.w)) * 260)
-  }
 
   const claseFondo = (x: Prep): string => claseDeFondo({ ...p, pasa: p.agua?.pasa }, x.f.properties.codigo, x.sim)
 
@@ -378,7 +347,6 @@ export function MapaPapel(p: PropsMapa) {
                       className={`labio pol-${l.indice % PAPELES_POLITICA}${l.pegada ? '' : ' despegada'}`}
                       style={
                         {
-                          '--d': `${retraso(x.centro)}ms`,
                           transform: `translate(${l.corrimiento + (l.pegada ? 0 : salida)}px, ${l.corrimiento + (l.pegada ? 0 : salida)}px)`,
                         } as CSSProperties
                       }
@@ -388,7 +356,6 @@ export function MapaPapel(p: PropsMapa) {
                     key={i}
                     d={x.d}
                     className={`papel ${claseFondo(x)}${interactiva ? ' interactiva' : ''}`}
-                    style={{ '--d': `${retraso(x.centro)}ms` } as CSSProperties}
                     tabIndex={interactiva ? 0 : undefined}
                     role={interactiva ? 'button' : undefined}
                     aria-label={interactiva ? p.nombreAccesible(x.f) : undefined}
@@ -414,7 +381,7 @@ export function MapaPapel(p: PropsMapa) {
             {p.modo === 'valor' && (
               <g className="recortes" filter="url(#alzado)" aria-hidden="true">
                 {recortes.map((r) => (
-                  <path key={r.i} d={r.d} className={`recorte nivel-${r.nivel}`} style={{ '--d': `${retraso(r.centro)}ms` } as CSSProperties} />
+                  <path key={r.i} d={r.d} className={`recorte nivel-${r.nivel}`} />
                 ))}
               </g>
             )}

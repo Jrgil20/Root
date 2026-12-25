@@ -84,16 +84,24 @@ def main() -> None:
         emissions[year][:, TRANSPORT] = emissions[FIT_YEAR][:, TRANSPORT]
     total = {year: e[:, MODELLED].sum(axis=1) for year, e in emissions.items()}
 
+    dist_cache: dict[tuple[str, ...], np.ndarray] = {}
+
     def signal(stations, scale_km, year):
-        d = distance_matrix_km(stations.lat, stations.lon, communes.lat, communes.lon)
-        return exponential_transfer(d, scale_km) @ total[year]
+        sid = tuple(stations.ids)
+        if sid not in dist_cache:
+            dist_cache[sid] = distance_matrix_km(
+                stations.lat, stations.lon, communes.lat, communes.lon
+            )
+        return exponential_transfer(dist_cache[sid], scale_km) @ total[year]
 
     # --- Fit on 2023 ---
     st = load_stations(FIT_YEAR)
-    by_scale = {L: rmse(loo_errors(signal(st, L, FIT_YEAR), st.pm25)) for L in SCALES_KM}
+    st_signals = {L: signal(st, L, FIT_YEAR) for L in SCALES_KM}
+    by_scale = {L: rmse(loo_errors(st_signals[L], st.pm25)) for L in SCALES_KM}
     scale = min(by_scale, key=by_scale.get)
-    background, k = fit(signal(st, scale, FIT_YEAR), st.pm25)
-    pred_fit = background + k * signal(st, scale, FIT_YEAR)
+    best_signal = st_signals[scale]
+    background, k = fit(best_signal, st.pm25)
+    pred_fit = background + k * best_signal
     r2 = 1 - np.sum((st.pm25 - pred_fit) ** 2) / np.sum((st.pm25 - st.pm25.mean()) ** 2)
 
     # Anchoring: each station's residual, assigned to the commune it sits in. The simulation
@@ -106,6 +114,7 @@ def main() -> None:
         station_commune = {r["estacion_id"]: r["comuna"] for r in csv.DictReader(fh)}
     code_of = {plain(name): code for name, code in zip(communes.names, communes.codes,
                                                        strict=True)}
+    commune_index = {c: i for i, c in enumerate(communes.codes)}
     # The residual is taken against the model at the commune centroid, which is where the
     # simulation evaluates the commune, so an anchored commune starts exactly at its measurement.
     centroid_model = background + k * (
@@ -116,11 +125,13 @@ def main() -> None:
         code = code_of[plain(station_commune[sid])]
         if code in anchoring:
             raise SystemExit(f"Two stations in commune {code}: decide how to anchor it")
-        modelled = centroid_model[communes.codes.index(code)]
+        modelled = centroid_model[commune_index[code]]
         anchoring[code] = {"estacion_id": sid, "medido_ugm3": round(float(observed), 3),
                            "residuo_ugm3": round(float(observed - modelled), 3)}
 
     def predict(stations, year):
+        if stations is st and year == FIT_YEAR:
+            return pred_fit
         return background + k * signal(stations, scale, year)
 
     # --- Test 1: 2024 levels ---

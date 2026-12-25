@@ -148,6 +148,11 @@ export function VistaAgua(p: Props) {
       )}
 
       {sim ? <Simulado {...p} sim={sim} normal={normal} /> : <Medido {...p} normal={normal} rango={rango} />}
+      {(agua.descarga || agua.licencia || agua.fuente) && (
+        <p className="nota">
+          {[agua.fuente, agua.descarga ? `descarga ${agua.descarga}` : null, agua.licencia || null].filter(Boolean).join(' · ')}
+        </p>
+      )}
     </div>
   )
 }

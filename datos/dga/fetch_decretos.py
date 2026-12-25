@@ -100,7 +100,7 @@ def main() -> None:
                     "comuna", "por_provincia", "texto_original"])
         w.writerows(out)
     escribir_manifiesto(OUT, "Dirección General de Aguas, decretos de escasez hídrica", manifest,
-                        filas_rm_descartadas=dropped)
+                        merge=True, filas_rm_descartadas=dropped)
     covered = {r[4] for r in out}
     print(f"{len({r[1] for r in out})} RM decrees, {len(covered)} communes; dropped: {dropped}")
 

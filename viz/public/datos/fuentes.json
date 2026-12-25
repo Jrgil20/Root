@@ -1,0 +1,259 @@
+{
+  "generado": "2026-12-25",
+  "actualizacion_datos": "2026-11-21",
+  "comandos": {
+    "offline": "make viz-data",
+    "online": "make data-fetch",
+    "completo": "make refresh"
+  },
+  "artefactos": [
+    {
+      "archivo": "viz/datos/simulacion.json",
+      "periodo": "2026–2036"
+    },
+    {
+      "archivo": "viz/datos/simulacion-15.json",
+      "periodo": "2026–2040"
+    },
+    {
+      "archivo": "viz/datos/licitaciones.json",
+      "periodo": "2024"
+    },
+    {
+      "archivo": "viz/public/datos/demografia.json",
+      "periodo": "2024–2036"
+    },
+    {
+      "archivo": "viz/public/datos/demografia-15.json",
+      "periodo": "2024–2040"
+    },
+    {
+      "archivo": "viz/public/datos/caudales.json",
+      "descargado": "2026-11-21",
+      "periodo": "1980–2017"
+    },
+    {
+      "archivo": "viz/public/datos/inversion.json",
+      "generado": "2026-11-21"
+    },
+    {
+      "archivo": "viz/public/datos/inversion_proyectos.json",
+      "generado": "2026-11-21",
+      "periodo": "2015–2026"
+    },
+    {
+      "archivo": "viz/public/datos/lena.json",
+      "periodo": "2023"
+    }
+  ],
+  "fuentes": [
+    {
+      "id": "sinca",
+      "nombre": "PM2,5 y viento (SINCA / MACAM)",
+      "proveedor": "Ministerio del Medio Ambiente",
+      "url": "https://sinca.mma.gob.cl/index.php/region/index/id/M",
+      "licencia": "Datos públicos MMA (sin licencia explícita)",
+      "periodo": "2017–2024",
+      "descargado": "2026-11-21",
+      "modo": "auto",
+      "comando": ".venv/bin/python -I datos/aire/fetch_sinca.py && .venv/bin/python -m datos.aire.fetch_viento",
+      "usa_en_ui": true,
+      "notas": "Endpoint no documentado del botón de descarga de SINCA; caché local en data/raw/sinca/. La rosa de viento es de 2023."
+    },
+    {
+      "id": "retc",
+      "nombre": "Emisiones de MP2,5 por comuna y fuente (RETC)",
+      "proveedor": "Ministerio del Medio Ambiente",
+      "url": "https://datosretc.mma.gob.cl",
+      "licencia": "Datos abiertos MMA (CKAN)",
+      "periodo": "2017–2024",
+      "descargado": null,
+      "modo": "auto",
+      "comando": ".venv/bin/python datos/emisiones/build_emisiones.py",
+      "usa_en_ui": true,
+      "notas": "Sin manifest.json aún; descarga desde datasets CKAN con UUIDs fijos (difusas, transporte en ruta y puntuales). Puede devolver 503 o truncar. La vista de leña usa 2023."
+    },
+    {
+      "id": "ine-censo",
+      "nombre": "Censos 2017 y 2024 (población, viviendas y migración)",
+      "proveedor": "Instituto Nacional de Estadísticas (INE)",
+      "url": "https://censo2024.ine.gob.cl",
+      "licencia": "CC BY-SA 4.0",
+      "periodo": "2017 y 2024 (proy. INE 2017–2035)",
+      "descargado": "2026-11-21",
+      "modo": "manual",
+      "comando": ".venv/bin/python -m datos.censo.fetch_censo",
+      "usa_en_ui": true,
+      "notas": "Valida SHA-256 fijos en datos/censo/fetch_censo.py (requiere bsdtar). Si el INE republica tablas o microdatos/parquet de 2024, hay que verificar totales y actualizar hashes."
+    },
+    {
+      "id": "ine-vitales",
+      "nombre": "Estadísticas Vitales (nacimientos y defunciones)",
+      "proveedor": "Instituto Nacional de Estadísticas (INE)",
+      "url": "https://www.ine.gob.cl/estadisticas/sociales/demografia-y-vitales/nacimientos-matrimonios-y-defunciones",
+      "licencia": "CC BY-SA 4.0",
+      "periodo": "2012–2023",
+      "descargado": "2026-11-21",
+      "modo": "auto",
+      "comando": ".venv/bin/python -m datos.vitales.fetch_vitales",
+      "usa_en_ui": true,
+      "notas": "Anuarios de Estadísticas Vitales (cuadro 1.2.2-04). Sin manifest.json propio; fecha tomada de data/vitales/README.md."
+    },
+    {
+      "id": "minvu",
+      "nombre": "Permisos de edificación de vivienda",
+      "proveedor": "MINVU (Centro de Estudios de Ciudad y Territorio)",
+      "url": "https://catalogo.minvu.cl/cgi-bin/koha/opac-retrieve-file.pl?id=d40a41546b26b2a7fe5f1440af6e6ff2",
+      "licencia": "Sin licencia explícita (se cita la fuente)",
+      "periodo": "2002–2024",
+      "descargado": "2026-11-21",
+      "modo": "auto",
+      "comando": ".venv/bin/python -m datos.vivienda.fetch_permisos",
+      "usa_en_ui": true,
+      "notas": "Solo años definitivos (hasta 2024). Un permiso no garantiza vivienda construida. Sin manifest.json propio."
+    },
+    {
+      "id": "cead",
+      "nombre": "Delitos de mayor connotación social (DMCS)",
+      "proveedor": "CEAD, Subsecretaría de Prevención del Delito",
+      "url": "https://cead.minsegpublica.gob.cl/estadisticas-delictuales/",
+      "licencia": "Datos públicos CEAD",
+      "periodo": "2017–2024",
+      "descargado": "2026-11-21",
+      "modo": "auto",
+      "comando": ".venv/bin/python -m datos.seguridad.build_seguridad",
+      "usa_en_ui": true,
+      "notas": "Casos policiales (denuncias + detenciones). Endpoint POST no documentado del portal. Sin manifest.json propio."
+    },
+    {
+      "id": "ecos-ppda",
+      "nombre": "Revisión de medidas del PPDA RM (D.S. 31/2016)",
+      "proveedor": "ECOS-Chile / SEREMI del Medio Ambiente RM",
+      "url": "https://airerm.mma.gob.cl/wp-content/uploads/2024/03/2023_Informe-Revision-PPDA.pdf",
+      "licencia": "Documento público MMA",
+      "periodo": "Corte 2023-11-24",
+      "descargado": "2026-11-21",
+      "modo": "fijo",
+      "comando": ".venv/bin/python -m datos.politicas.build_credibilidad",
+      "usa_en_ui": true,
+      "notas": "Informe PDF único (no trae tabla medida por medida, solo conteos por capítulo). Requiere conservar data/raw/politicas/2023_Informe-Revision-PPDA.pdf."
+    },
+    {
+      "id": "arclim",
+      "nombre": "Series climáticas GCM y componentes de riesgo (ARClim)",
+      "proveedor": "Ministerio del Medio Ambiente (ARClim)",
+      "url": "https://arclim.mma.gob.cl",
+      "licencia": "Datos abiertos MMA (API ARClim)",
+      "periodo": "1970–2069 (componentes 2035–2065)",
+      "descargado": "2026-11-21",
+      "modo": "auto",
+      "comando": ".venv/bin/python -m datos.arclim.fetch_arclim",
+      "usa_en_ui": true,
+      "notas": "1.041 respuestas JSON cacheadas en data/raw/arclim/; spi tiene celdas vacías de origen. Salidas de modelos climáticos con sesgo."
+    },
+    {
+      "id": "dga-decretos",
+      "nombre": "Decretos de escasez hídrica",
+      "proveedor": "Dirección General de Aguas (MOP)",
+      "url": "https://dga.mop.gob.cl/derechos-de-agua/proteccion-de-las-fuentes/decretos-de-escasez-2/",
+      "licencia": "Información pública MOP",
+      "periodo": "2008–2023",
+      "descargado": "2026-11-21",
+      "modo": "auto",
+      "comando": ".venv/bin/python -m datos.dga.fetch_decretos",
+      "usa_en_ui": true,
+      "notas": "Lee dinámicamente el enlace al XLS histórico. Desde el arreglo de merge=True no borra las entradas de caudales_rm ni rios_teselas en data/dga/manifest.json."
+    },
+    {
+      "id": "dga-caudales",
+      "nombre": "Caudales medios mensuales de ríos",
+      "proveedor": "DGA (MOP), compilación (CR)2",
+      "url": "https://www.cr2.cl/datos-de-caudales/",
+      "licencia": "CC0",
+      "periodo": "1980–2017",
+      "descargado": "2026-11-21",
+      "modo": "fijo",
+      "comando": ".venv/bin/python -m datos.dga.fetch_caudales",
+      "usa_en_ui": true,
+      "notas": "Snapshot (CR)2 versión 2018 (feb-1913 a feb-2018, sin actualizaciones posteriores). Requiere User-Agent de navegador; Overpass suele dar timeout."
+    },
+    {
+      "id": "osm-rios",
+      "nombre": "Trazado de ríos y esteros de la RM",
+      "proveedor": "OpenFreeMap / OpenStreetMap",
+      "url": "https://openfreemap.org",
+      "licencia": "ODbL, © OpenStreetMap contributors",
+      "periodo": "2026-11-15",
+      "descargado": "2026-11-21",
+      "modo": "auto",
+      "comando": ".venv/bin/python -m datos.dga.rios_teselas",
+      "usa_en_ui": true,
+      "notas": "Decodifica teselas vectoriales MVT de OpenFreeMap (respaldo cuando Overpass falla). Actualiza caudales.json y viz/public/geo/rios_rm.geojson."
+    },
+    {
+      "id": "chilecompra",
+      "nombre": "Licitaciones públicas municipales (Mercado Público)",
+      "proveedor": "ChileCompra Datos Abiertos",
+      "url": "https://datos-abiertos.chilecompra.cl",
+      "licencia": "Datos Abiertos ChileCompra",
+      "periodo": "2024",
+      "descargado": "2026-11-21",
+      "modo": "auto",
+      "comando": "make licitaciones LIC_DESDE=2024-01 LIC_HASTA=2024-12",
+      "usa_en_ui": true,
+      "notas": "ZIP mensuales en Azure Blob (~270 MB por año, versionados con Git LFS en data/raw/licitaciones/)."
+    },
+    {
+      "id": "seia",
+      "nombre": "Proyectos en evaluación ambiental (SEIA)",
+      "proveedor": "Servicio de Evaluación Ambiental (SEA)",
+      "url": "https://seia.sea.gob.cl",
+      "licencia": "Información pública SEA",
+      "periodo": "1993–2026",
+      "descargado": "2026-11-21",
+      "modo": "auto",
+      "comando": ".venv/bin/python -m datos.seia.fetch_seia",
+      "usa_en_ui": true,
+      "notas": "Endpoint JSON del buscador (región 13); pide 100 filas cada 10 s y puede mostrar desafío anti-bot ante ráfagas. Montos sin depurar."
+    },
+    {
+      "id": "coordinador",
+      "nombre": "Centrales y subestaciones eléctricas (Infotécnica)",
+      "proveedor": "Coordinador Eléctrico Nacional",
+      "url": "https://infotecnica.coordinador.cl",
+      "licencia": "API pública Infotécnica",
+      "periodo": "2026-11-21 (foto)",
+      "descargado": "2026-11-21",
+      "modo": "auto",
+      "comando": ".venv/bin/python -m datos.energia.fetch_coordinador",
+      "usa_en_ui": true,
+      "notas": "Foto instantánea de activos en operación (sin historia ni proyectos en construcción). API pública no documentada."
+    },
+    {
+      "id": "subdere-dpa",
+      "nombre": "División Político Administrativa (límites comunales)",
+      "proveedor": "SUBDERE / SNIT",
+      "url": "https://ide.subdere.gov.cl/descargas/SHP/Limite_DPA_03082023.rar",
+      "licencia": "IDE Chile / SUBDERE",
+      "periodo": "2023",
+      "descargado": null,
+      "modo": "manual",
+      "comando": "python3 -I datos/geo/build_comunas.py --shp <carpeta>/DPA_2023/COMUNAS/COMUNAS_v1.shp --out viz/public/geo/comunas_rm.geojson",
+      "usa_en_ui": true,
+      "notas": "Requiere descargar y extraer manualmente el archivo RAR Limite_DPA_03082023.rar. Genera la geometría de las 52 comunas."
+    },
+    {
+      "id": "sma",
+      "nombre": "Procesos sancionatorios ambientales (SNIFA)",
+      "proveedor": "Superintendencia del Medio Ambiente (SMA)",
+      "url": "https://snifa.sma.gob.cl/DatosAbiertos",
+      "licencia": "Datos abiertos SNIFA",
+      "periodo": "2013–2026",
+      "descargado": "2026-11-21",
+      "modo": "auto",
+      "comando": ".venv/bin/python -m datos.sma.fetch_sancionatorios",
+      "usa_en_ui": false,
+      "notas": "Descargado en data/sma/procesos_rm.csv, pero actualmente no se muestra en la UI ni entra al modelo. El CSV se aloja en Google Drive con ID fijo que puede rotar."
+    }
+  ]
+}

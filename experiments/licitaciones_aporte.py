@@ -21,6 +21,7 @@ import csv
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 from core.licitaciones import (
@@ -198,6 +199,7 @@ def build(tenders: dict[str, CommuneTenders], targets: dict[str, dict],
         }
     return {
         "meta": {
+            "generado": date.today().isoformat(),
             "fuente": "ChileCompra Datos Abiertos, data/licitaciones/licitaciones_detalle.csv "
                       "(una fila por licitación deduplicada por CodigoExterno)",
             "simulacion": "viz/datos/simulacion.json (politicas[].credibilidad_por_comuna)",

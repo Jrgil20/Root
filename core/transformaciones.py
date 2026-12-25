@@ -102,19 +102,20 @@ def compute_scenario_transformation(
     yearly_mean_abs = np.mean(abs_q50, axis=1)
     max_mean = float(np.max(yearly_mean_abs))
     if max_mean > _EPS:
-        regional_intensity = tuple(
-            float(np.clip(v / max_mean, 0.0, 1.0)) for v in yearly_mean_abs
-        )
+        regional_intensity = tuple(np.clip(yearly_mean_abs / max_mean, 0.0, 1.0).tolist())
     else:
         regional_intensity = tuple(0.0 for _ in range(n_years))
 
     focus_pairs: list[tuple[int, CommuneTransformation]] = []
     if espacial and max_abs > _EPS:
+        peaks = np.max(intensity, axis=0)
+        q50_list = q50.T.tolist()
+        spread_list = spread.T.tolist()
+        int_list = np.clip(intensity, 0.0, 1.0).T.tolist()
         for i, code in enumerate(codes):
-            peak = float(np.max(intensity[:, i]))
-            if peak < min_intensity:
+            if peaks[i] < min_intensity:
                 continue
-            d_final = float(q50[-1, i])
+            d_final = q50_list[i][-1]
             if abs(d_final) < _EPS:
                 direction: Direction = "neutro"
             elif better == "menor":
@@ -128,9 +129,9 @@ def compute_scenario_transformation(
                     CommuneTransformation(
                         codigo=code,
                         direccion=direction,
-                        delta_p50=tuple(float(x) for x in q50[:, i]),
-                        incertidumbre=tuple(float(x) for x in spread[:, i]),
-                        intensidad=tuple(float(np.clip(x, 0.0, 1.0)) for x in intensity[:, i]),
+                        delta_p50=tuple(q50_list[i]),
+                        incertidumbre=tuple(spread_list[i]),
+                        intensidad=tuple(int_list[i]),
                     ),
                 )
             )
@@ -184,6 +185,10 @@ def compute_scenario_transformation(
     )
 
 
+def _round_list(values: Sequence[float], decimals: int = 3) -> list[float]:
+    return np.round(values, decimals).tolist()
+
+
 def serialize_transformations(
     items: Sequence[ScenarioTransformation],
     *,
@@ -201,15 +206,15 @@ def serialize_transformations(
                 "lat": round(item.epicentro_lat, 5),
                 "lon": round(item.epicentro_lon, 5),
             },
-            "bbox": [round(v, 5) for v in item.bbox],
-            "intensidad_regional": [round(v, 3) for v in item.intensidad_regional],
+            "bbox": _round_list(item.bbox, 5),
+            "intensidad_regional": _round_list(item.intensidad_regional, 3),
             "comunas_foco": [
                 {
                     "codigo": c.codigo,
                     "direccion": c.direccion,
-                    "delta_p50": [round(v, 3) for v in c.delta_p50],
-                    "incertidumbre": [round(v, 3) for v in c.incertidumbre],
-                    "intensidad": [round(v, 3) for v in c.intensidad],
+                    "delta_p50": _round_list(c.delta_p50, 3),
+                    "incertidumbre": _round_list(c.incertidumbre, 3),
+                    "intensidad": _round_list(c.intensidad, 3),
                 }
                 for c in item.comunas_foco
             ],

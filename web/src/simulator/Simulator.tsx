@@ -10,6 +10,8 @@ type Props = {
   onReady: (api: SimulatorApi, root: HTMLDivElement) => void;
   /** Home button: back to the logo. */
   onHome: () => void;
+  /** When true, mounts the globe visible immediately with no scroll intro. */
+  skipIntro?: boolean;
 };
 
 // Start downloading the engine as soon as this module is evaluated (in
@@ -18,42 +20,38 @@ const engine = import("./engine");
 
 // Marcado del "Simulador de comunas". El motor (engine.js) lo maneja de forma
 // imperativa por id, así que React lo pinta una sola vez y no lo vuelve a tocar.
-export const Simulator = memo(function Simulator({ onReady, onHome }: Props) {
+export const Simulator = memo(function Simulator({ onReady, onHome, skipIntro = false }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let alive = true;
     engine.then(({ mountSimulator }) => {
       const root = rootRef.current;
-      if (alive && root) onReady(mountSimulator(root, { startHidden: true }), root);
+      if (alive && root) onReady(mountSimulator(root, { startHidden: !skipIntro }), root);
     });
     return () => {
       alive = false;
     };
-  }, [onReady]);
+  }, [onReady, skipIntro]);
 
-  // Zooming into the globe by hand (wheel or pinch) does exactly what the button does: the globe
-  // flies towards Santiago and the veil closes before the example simulator's cities show, then the
-  // real simulator opens. The gesture itself is caught before the engine sees it, so it cannot zoom
-  // on its own into the cities. Dragging to rotate still works. Only after the intro (body.sim-on).
+  // Block manual zoom into the globe (wheel or pinch) before the engine sees it so it cannot zoom
+  // into the hidden example cities. Dragging to rotate still works; navigation to the real simulator
+  // happens explicitly via the #cta button. Only after the intro (body.sim-on).
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     const active = () => document.body.classList.contains("sim-on");
-    // While leaving, every gesture is swallowed so it can't stop the flight; the button fires once.
-    const leaving = () => document.body.classList.contains("saliendo");
     const block = (e: Event) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!leaving()) document.getElementById("cta")?.click();
     };
     const onWheel = (e: WheelEvent) => {
-      if (active() && (e.deltaY < 0 || leaving())) block(e);
+      if (active() && e.deltaY < 0) block(e);
     };
     // A pinch is a second finger: the browser marks it non-primary, so no pointer count is kept
     // (a count could go stale if a finger lifts outside the globe and turn a drag into a "pinch").
     const onPointerDown = (e: PointerEvent) => {
-      if (active() && ((e.pointerType === "touch" && !e.isPrimary) || leaving())) block(e);
+      if (active() && e.pointerType === "touch" && !e.isPrimary) block(e);
     };
     // Capture phase on the ancestor, so it runs before the engine's own listeners on the canvas.
     root.addEventListener("wheel", onWheel, { capture: true, passive: false });
@@ -65,7 +63,7 @@ export const Simulator = memo(function Simulator({ onReady, onHome }: Props) {
   }, []);
 
   return (
-    <div className="sim is-intro" data-level="world" ref={rootRef}>
+    <div className={`sim${skipIntro ? " globe-in" : " is-intro"}`} data-level="world" ref={rootRef}>
       <main className="app">
         <section className="stage" id="stage">
           <canvas id="map" role="img" aria-label="Mapa interactivo: el mundo, con zoom hasta las comunas de Santiago"></canvas>
@@ -81,7 +79,7 @@ export const Simulator = memo(function Simulator({ onReady, onHome }: Props) {
           <div className="intro">
             <h1>¿Quieres invertir a largo plazo?<br />Descubre qué riesgos afectan tu inversión</h1>
             <p>Proyectamos el aire y la seguridad de cada comuna hasta 15 años, y te mostramos cuáles se deterioran aunque hoy parezcan buenas.</p>
-            {/* El motor escucha este mismo botón y vuela a la región; al llegar se abre el simulador real. */}
+            {/* Navega de inmediato al simulador real. */}
             <button className="cta" id="cta" onClick={entrarAlSimulador}>
               Entrar al simulador
             </button>

@@ -17,6 +17,8 @@ import json
 import os
 import unicodedata
 from dataclasses import dataclass
+from datetime import date
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -293,13 +295,23 @@ def municipal_credibility(
             for c in codes}
 
 
-def mixture_summary(components: list[BetaCredibility], draws: int = 20_000) -> dict[str, float]:
-    """p10 / media / p90 of an equal-weight mixture of Betas (seeded, so reproducible)."""
-    rng = np.random.default_rng([SEED, len(components)])
+@cache
+def _mixture_summary_cached(
+    seed: int, components: tuple[BetaCredibility, ...], draws: int
+) -> tuple[tuple[str, float], ...]:
+    rng = np.random.default_rng([seed, len(components)])
     x = np.concatenate([rng.beta(b.alpha, b.beta, draws) for b in components])
     p10, p90 = np.quantile(x, [0.1, 0.9])
-    return {"p10": float(p10), "media": float(np.mean([b.mean for b in components])),
-            "p90": float(p90)}
+    return (
+        ("p10", float(p10)),
+        ("media", float(np.mean([b.mean for b in components]))),
+        ("p90", float(p90)),
+    )
+
+
+def mixture_summary(components: list[BetaCredibility], draws: int = 20_000) -> dict[str, float]:
+    """p10 / media / p90 of an equal-weight mixture of Betas (seeded, so reproducible)."""
+    return dict(_mixture_summary_cached(SEED, tuple(components), draws))
 
 
 def climate_risk() -> dict:
@@ -461,21 +473,43 @@ def main() -> None:
                                             SECURITY_YEARS_TO_FULL))
         return out
 
+    sec_baselines = [
+        crime.baseline(log_start, n_years=len(YEARS), seed=SEED, replica=r)
+        for r in range(REPLICAS)
+    ]
+    sec_latent_cache: dict[tuple, object] = {}
     sec_cache: dict[frozenset[str], np.ndarray] = {}
 
     def run_security(active: list[str]) -> np.ndarray:
         """(replicas, years, communes) DMCS rate; same keyed streams for every scenario."""
         key = frozenset(pid for pid in active if pid in sec_by_id)
         if key not in sec_cache:
-            ivs = [iv for pid in sorted(key) for iv in security_interventions(sec_by_id[pid])]
-            measures = [iv.measure for iv in ivs]
-            out = np.empty((REPLICAS, len(YEARS), n))
-            for r in range(REPLICAS):
-                theta = draw_theta(measures, seed=SEED, replica=r)
-                out[r] = simulate_security(crime, log_start, ivs, theta, n_years=len(YEARS),
-                                           seed=SEED, replica=r, spillover=SPILLOVER).sum(axis=2)
-            sec_cache[key] = out
+            if not key:
+                sec_cache[key] = np.stack([b.sum(axis=2) for b in sec_baselines], axis=0)
+            else:
+                ivs = [iv for pid in sorted(key) for iv in security_interventions(sec_by_id[pid])]
+                measures = [iv.measure for iv in ivs]
+                out = np.empty((REPLICAS, len(YEARS), n))
+                for r in range(REPLICAS):
+                    theta = draw_theta(measures, seed=SEED, replica=r,
+                                       latent_cache=sec_latent_cache)
+                    out[r] = simulate_security(
+                        crime,
+                        log_start,
+                        ivs,
+                        theta,
+                        n_years=len(YEARS),
+                        seed=SEED,
+                        replica=r,
+                        spillover=SPILLOVER,
+                        baseline=sec_baselines[r],
+                        latent_cache=sec_latent_cache,
+                    ).sum(axis=2)
+                sec_cache[key] = out
         return sec_cache[key]
+
+    air_latent_cache: dict[tuple, object] = {}
+    source_index = {s: i for i, s in enumerate(SOURCES)}
 
     def run(active: list[str], reading: str, households: str) -> np.ndarray:
         """(replicas, years, communes) PM2.5, same seed and keyed streams for every scenario."""
@@ -483,38 +517,66 @@ def main() -> None:
         key = (frozenset(active), reading, households)
         if key not in cache:
             ivs = [intervention(by_id[pid], reading) for pid in sorted(active)]
+            measures = [iv.measure for iv in ivs]
+            source_idx = [source_index[iv.source] for iv in ivs]
+            h_scale = heating_scale[households]
+            fixed_theta = np.ones(len(ivs)) if reading == "plan-escrito" else None
             out = np.empty((REPLICAS, len(YEARS), n))
             for r in range(REPLICAS):
-                measures = [iv.measure for iv in ivs]
-                theta = (np.ones(len(ivs)) if reading == "plan-escrito"
-                         else draw_theta(measures, seed=SEED, replica=r))
-                out[r] = simulate(state, air, ivs, theta, n_years=len(YEARS), seed=SEED,
-                                  replica=r, heating_scale=heating_scale[households])
+                theta = (fixed_theta if fixed_theta is not None
+                         else draw_theta(measures, seed=SEED, replica=r,
+                                         latent_cache=air_latent_cache))
+                out[r] = simulate(
+                    state,
+                    air,
+                    ivs,
+                    theta,
+                    n_years=len(YEARS),
+                    seed=SEED,
+                    replica=r,
+                    heating_scale=h_scale,
+                    latent_cache=air_latent_cache,
+                    source_idx=source_idx,
+                )
             cache[key] = out
         return cache[key]
 
-    def bands(x: np.ndarray) -> dict[str, list[float]]:
-        q = np.quantile(x, [0.1, 0.5, 0.9], axis=0)
-        return {k: [round(float(v), 3) for v in row] for k, row in zip(("p10", "p50", "p90"), q,
-                                                                        strict=True)}
+    def _bands_by_commune(arr: np.ndarray) -> list[dict[str, list[float]]]:
+        q = np.round(np.swapaxes(np.quantile(arr, [0.1, 0.5, 0.9], axis=0), 1, 2), 3).tolist()
+        return [{"p10": q[0][i], "p50": q[1][i], "p90": q[2][i]} for i in range(n)]
 
-    growth_pct = (population / pop_start - 1.0) * 100.0
-    growth_bands = {code: [round(float(v), 3) for v in growth_pct[:, i]]
-                    for i, code in enumerate(communes.codes)}
+    growth_pct = np.round((population / pop_start - 1.0) * 100.0, 3)
+    growth_bands = {code: growth_pct[:, i].tolist() for i, code in enumerate(communes.codes)}
+
+    pm_bands_cache: dict[tuple[frozenset[str], str, str], list[dict[str, list[float]]]] = {}
+    sec_bands_cache: dict[frozenset[str], list[dict[str, list[float]]]] = {}
 
     scenarios = build_scenarios()
     trajectories, contributions, impact = {}, {}, {}
     for sc in scenarios:
         pm = run(sc["politicas_activas"], sc["lectura"], sc["hogares"])
         sec = run_security(sc["politicas_activas"])
+        pm_key = (
+            frozenset(pid for pid in sc["politicas_activas"] if pid in by_id),
+            sc["lectura"],
+            sc["hogares"],
+        )
+        sec_key = frozenset(pid for pid in sc["politicas_activas"] if pid in sec_by_id)
+        if pm_key not in pm_bands_cache:
+            pm_bands_cache[pm_key] = _bands_by_commune(pm)
+        if sec_key not in sec_bands_cache:
+            sec_bands_cache[sec_key] = _bands_by_commune(sec)
+        pm_b = pm_bands_cache[pm_key]
+        sec_b = sec_bands_cache[sec_key]
         trajectories[sc["id"]] = {
-            code: {VARIABLE: bands(pm[:, :, i]),
+            code: {VARIABLE: pm_b[i],
                    # deterministic: no band (policies and air do not move people)
                    POP_VARIABLE: {k: growth_bands[code] for k in ("p10", "p50", "p90")},
-                   SEC_VARIABLE: bands(sec[:, :, i])}
+                   SEC_VARIABLE: sec_b[i]}
             for i, code in enumerate(communes.codes)}
         exposed = np.einsum("rtc,tc->rt", pm > PM25_ANNUAL_NORM, population)
-        impact[sc["id"]] = {k: [round(v) for v in vals] for k, vals in bands(exposed).items()}
+        exposed_q = np.round(np.quantile(exposed, [0.1, 0.5, 0.9], axis=0)).astype(int).tolist()
+        impact[sc["id"]] = {"p10": exposed_q[0], "p50": exposed_q[1], "p90": exposed_q[2]}
         contributions[sc["id"]] = {code: {VARIABLE: [], POP_VARIABLE: [], SEC_VARIABLE: []}
                                    for code in communes.codes}
         for pid in sc["politicas_activas"]:
@@ -524,10 +586,10 @@ def main() -> None:
             else:
                 variable, now = VARIABLE, pm
                 without = run(rest, sc["lectura"], sc["hogares"])
-            delta = np.median(now[:, -1, :] - without[:, -1, :], axis=0)
+            delta = np.round(np.median(now[:, -1, :] - without[:, -1, :], axis=0), 3).tolist()
             for i, code in enumerate(communes.codes):
                 contributions[sc["id"]][code][variable].append(
-                    {"politica_id": pid, "delta_p50_final": round(float(delta[i]), 3)})
+                    {"politica_id": pid, "delta_p50_final": delta[i]})
 
     def credibility_summary(policy: Policy) -> dict:
         return intervention(policy, DEFAULT_READING).measure.credibility.summary()
@@ -590,6 +652,7 @@ def main() -> None:
         "meta": {
             "version": "1.0",
             "es_ejemplo": False,
+            "generado": date.today().isoformat(),
             "semilla": SEED,
             "replicas": REPLICAS,
             "anio_base": BASE_YEAR,
@@ -737,8 +800,12 @@ def main() -> None:
         "flujos": {sc["id"]: top_flows for sc in scenarios},
         "migracion_neta": {
             "unidad": "personas por año (llegan menos salen)",
-            "por_comuna": {code: [round(float(v)) for v in net[:, i]]
-                           for i, code in enumerate(communes.codes)},
+            "por_comuna": {
+                code: row
+                for code, row in zip(
+                    communes.codes, np.round(net.T).astype(int).tolist(), strict=True
+                )
+            },
         },
         "transformaciones": serialize_transformations(
             transformations, default_reference="base"
@@ -757,7 +824,9 @@ def main() -> None:
         output["meta"]["anio_fin_validado"] = VALIDATED_END_YEAR
         output["meta"]["comunas_en_capacidad_vivienda"] = binding
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(json.dumps(output, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    with OUTPUT.open("w", encoding="utf-8") as fh:
+        json.dump(output, fh, ensure_ascii=False, separators=(",", ":"))
+        fh.write("\n")
 
     weights = population[-1] / population[-1].sum()
     print(f"{'escenario':<48} PM2,5 {YEARS[-1]} (pond. población) p10/p50/p90 | "
@@ -775,7 +844,7 @@ def main() -> None:
         print(f"{sc['id']:<48} {p10:7.0f} {p50:7.0f} {p90:7.0f}")
     print(f"DMCS 2024 en esas comunas: {rate_2024[targets].sum(axis=1).mean():.0f}")
     print(f"Base {BASE_YEAR}: {state.pm25 @ (pop_start / pop_start.sum()):.2f} µg/m³ | "
-          f"{OUTPUT.relative_to(ROOT)}")
+          f"{OUTPUT.relative_to(ROOT) if OUTPUT.is_relative_to(ROOT) else OUTPUT}")
 
 
 def _set_horizon(end_year: int, output: Path | None) -> None:

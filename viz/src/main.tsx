@@ -7,12 +7,13 @@ import './styles.css'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Simulador } from './App'
-import { cargarAgua, cargarInversion, cargarDemografia, cargarGeo, cargarLena, cargarSimulacion, type Horizonte } from './lib/load'
+import { leerFuentes, type CatalogoFuentes } from './lib/fuentes'
+import { cargarAgua, cargarFuentes, cargarInversion, cargarDemografia, cargarGeo, cargarLena, cargarSimulacion, type Horizonte } from './lib/load'
 import type { Resultado } from './lib/validate'
 
 type Estado =
   | { fase: 'cargando' }
-  | { fase: 'listo'; res: Resultado; geo: unknown; lena: unknown; demografia: unknown; agua: { caudales: unknown; rios: unknown }; inversion: unknown; horizonte: Horizonte }
+  | { fase: 'listo'; res: Resultado; geo: unknown; lena: unknown; demografia: unknown; agua: { caudales: unknown; rios: unknown }; inversion: unknown; fuentes: CatalogoFuentes | null; horizonte: Horizonte }
 
 const horizonteInicial = (): Horizonte => (new URLSearchParams(window.location.search).get('horizonte') === '15' ? '15' : '10')
 
@@ -22,9 +23,11 @@ function Raiz() {
   useEffect(() => {
     let vivo = true
     const h = horizonteInicial()
-    Promise.all([cargarSimulacion(h), cargarGeo(), cargarLena(), cargarDemografia(h), cargarAgua(), cargarInversion()]).then(([res, geo, lena, demografia, agua, inversion]) => {
-      if (vivo) setEstado({ fase: 'listo', res, geo, lena, demografia, agua, inversion, horizonte: h })
-    })
+    Promise.all([cargarSimulacion(h), cargarGeo(), cargarLena(), cargarDemografia(h), cargarAgua(), cargarInversion(), cargarFuentes()]).then(
+      ([res, geo, lena, demografia, agua, inversion, fuentesRaw]) => {
+        if (vivo) setEstado({ fase: 'listo', res, geo, lena, demografia, agua, inversion, fuentes: leerFuentes(fuentesRaw), horizonte: h })
+      },
+    )
     return () => {
       vivo = false
     }
@@ -71,6 +74,7 @@ function Raiz() {
       demografiaRaw={estado.demografia}
       aguaRaw={estado.agua}
       inversionRaw={estado.inversion}
+      fuentes={estado.fuentes}
       horizonte={estado.horizonte}
       onHorizonte={cambiarHorizonte}
       cambiandoHorizonte={cambiando}

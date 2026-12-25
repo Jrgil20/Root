@@ -22,9 +22,13 @@ Python (≥3.11, venv in `.venv`, all via the Makefile):
 make setup                 # create .venv, pip install -e ".[dev]"
 make test                  # pytest (tests/)
 make lint                  # ruff check . (line-length 100)
-make simulate              # calibrate -> validate -> promises -> simulate -> viz/datos/simulacion.json
+make simulate              # calibrate -> validate -> promises -> simulate -> viz/datos/simulacion.json (compact JSON + meta.generado)
 make validate              # out-of-sample tests -> docs/validacion.md, results/validacion.json, README table
 make licitaciones-detalle  # per-tender contribution -> viz/datos/licitaciones.json
+make fuentes               # build viz/public/datos/fuentes.json from data/*/manifest.json and viz JSON meta
+make viz-data              # offline rebuild of every JSON the UI reads (10/15y, split licitaciones, inversion, lena, fuentes)
+make data-fetch            # run repeatable online fetchers (reminds about manual/fixed sources)
+make refresh               # data-fetch followed by viz-data (see docs/actualizacion-datos.md)
 .venv/bin/python -m pytest tests/test_aire.py::test_name   # single test
 ```
 
@@ -45,7 +49,9 @@ npm run mapas              # pre-download offline relief tiles to viz/public/map
 
 Landing (`web/`): `make web` (dev) / `make web-build`. `npm run build` in `web/` also builds `viz/` and
 copies it into `web/dist/simulador/` (`web/scripts/incluir-simulador.mjs`), so the published site is one
-static bundle.
+static bundle. The scroll intro in `web/` runs only on the first visit (`localStorage` `root:intro-vista`;
+`?intro` replays it, `?directo` skips it) and `viz/` opens directly on the case chat dialog (`Onboarding`,
+no splash, `Cancelar`/`Escape` or `?directo` to skip). Performance/data changelog: `docs/optimizaciones.md`.
 
 Claude proxy (`servidor-guia/`, Node ≥23.6 running `.ts` directly, no build step):
 

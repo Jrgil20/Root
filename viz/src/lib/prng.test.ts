@@ -65,4 +65,13 @@ describe('crearPrng', () => {
   it('returns -1 when every weight is zero', () => {
     expect(crearPrng(9).categorica([0, 0])).toBe(-1)
   })
+
+  it('handles degenerate and non-finite binomial inputs without hanging', () => {
+    const r = crearPrng(13)
+    expect(r.binomial(10, NaN)).toBe(0)
+    expect(r.binomial(NaN, 0.5)).toBe(0)
+    expect(r.binomial(10, 0)).toBe(0)
+    expect(r.binomial(10, 1)).toBe(10)
+    expect(r.binomial(10, Infinity)).toBe(0)
+  })
 })

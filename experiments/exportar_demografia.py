@@ -27,6 +27,7 @@ import argparse
 import csv
 import json
 import os
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -120,6 +121,7 @@ def main() -> None:
 
     salida = {
         "meta": {
+            "generado": date.today().isoformat(),
             "comando": "python -m experiments.exportar_demografia",
             "anio_base": ANIO_BASE,
             "anios": ANIOS,

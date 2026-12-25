@@ -133,19 +133,19 @@ def _station_series() -> tuple[dict[tuple[str, int], float], dict[str, str]]:
     return series, commune
 
 
+_EMISSIONS_2017_CACHE: dict[tuple[str, ...], np.ndarray] = {}
+
+
 def fit_kernel(setup, emissions: np.ndarray, year: int) -> tuple[AirModel, dict]:
     """Air kernel fitted on `year` stations, same method as calibrar_aire.py (LOO scale, NNLS)."""
     st = load_stations(year)
     communes = setup.communes
     total = emissions[:, MODELLED].sum(axis=1)
-
-    def signal(scale_km: float) -> np.ndarray:
-        d = distance_matrix_km(st.lat, st.lon, communes.lat, communes.lon)
-        return exponential_transfer(d, scale_km) @ total
-
-    by_scale = {L: rmse(loo_errors(signal(L), st.pm25)) for L in SCALES_KM}
+    d_st = distance_matrix_km(st.lat, st.lon, communes.lat, communes.lon)
+    signals = {L: exponential_transfer(d_st, L) @ total for L in SCALES_KM}
+    by_scale = {L: rmse(loo_errors(signals[L], st.pm25)) for L in SCALES_KM}
     scale = min(by_scale, key=by_scale.get)
-    background, k = fit(signal(scale), st.pm25)
+    background, k = fit(signals[scale], st.pm25)
     transfer = exponential_transfer(distance_matrix_km(communes.lat, communes.lon), scale)
     air = AirModel(transfer, background, np.where(MODELLED, k, 0.0), None)
     return air, {"anio": year, "estaciones": len(st.ids), "escala_km": scale,
@@ -155,34 +155,62 @@ def fit_kernel(setup, emissions: np.ndarray, year: int) -> tuple[AirModel, dict]
 
 def _emissions_2017(setup) -> np.ndarray:
     codes = setup.communes.codes
+    key = tuple(codes)
+    cached = _EMISSIONS_2017_CACHE.get(key)
+    if cached is not None:
+        return cached
     emissions, _ = load_emissions(codes, AIR_SIM_START)
     transport = SOURCES.index("transport")
     # Transport exists only for 2023 in the RETC; calibrar_aire.py makes the same choice.
     emissions[:, transport] = load_emissions(codes, 2023)[0][:, transport]
+    emissions.setflags(write=False)
+    _EMISSIONS_2017_CACHE[key] = emissions
     return emissions
 
 
-def _engine(setup, air: AirModel, theta_mode: str, replicas: int) -> np.ndarray:
+def _engine(
+    setup,
+    air: AirModel,
+    theta_mode: str,
+    replicas: int,
+    *,
+    emissions: np.ndarray | None = None,
+    latent_cache: dict | None = None,
+) -> np.ndarray:
     """(replicas, years 2017..2024, communes) PM2.5 from 2017 emissions and the PPDA in force."""
     codes = setup.communes.codes
-    emissions = _emissions_2017(setup)
+    if emissions is None:
+        emissions = _emissions_2017(setup)
     initial = RegionState(AIR_SIM_START, codes, air.concentration(emissions),
-                                    setup.communes.population_2017, emissions)
+                          setup.communes.population_2017, emissions)
     mean = READINGS[AIR_READING]
     credibility = BetaCredibility(mean * CONCENTRATION, (1 - mean) * CONCENTRATION)
     ivs = [Intervention(Measure(p.id, EXECUTOR, credibility, "tasa_base"), p.source,
                         setup.masks[p.zone], p.factor_at_full, YEARS_TO_FULL)
            for p in POLICIES if p.in_force]
+    measures = [iv.measure for iv in ivs]
+    source_idx = [SOURCES.index(iv.source) for iv in ivs]
     n_years = max(AIR_TEST_YEARS) - AIR_SIM_START
     out = np.empty((replicas, n_years + 1, len(codes)))
+    fixed_theta = (
+        None if theta_mode == "historial"
+        else np.full(len(ivs), {"sin-ejecucion": 0.0, "plan-escrito": 1.0}[theta_mode])
+    )
     for r in range(replicas):
-        if theta_mode == "historial":
-            theta = draw_theta([iv.measure for iv in ivs], seed=SEED, replica=r)
-        else:
-            theta = np.full(len(ivs), {"sin-ejecucion": 0.0, "plan-escrito": 1.0}[theta_mode])
+        theta = (draw_theta(measures, seed=SEED, replica=r, latent_cache=latent_cache)
+                 if fixed_theta is None else fixed_theta)
         out[r, 0] = initial.pm25
-        out[r, 1:] = simulate(initial, air, ivs, theta, n_years=n_years, seed=SEED,
-                              replica=r)
+        out[r, 1:] = simulate(
+            initial,
+            air,
+            ivs,
+            theta,
+            n_years=n_years,
+            seed=SEED,
+            replica=r,
+            latent_cache=latent_cache,
+            source_idx=source_idx,
+        )
     return out
 
 
@@ -200,11 +228,19 @@ def air_hindcast(replicas: int = REPLICAS) -> dict:
     def change(engine: np.ndarray, sid: str, start: int, end: int) -> np.ndarray:
         return engine[:, t[end], col[sid]] - engine[:, t[start], col[sid]]
 
-    air, kernel = fit_kernel(setup, _emissions_2017(setup), AIR_KERNEL_FIT_YEAR)
-    engines = {mode: _engine(setup, air, mode, replicas)
-               for mode in ("historial", "sin-ejecucion", "plan-escrito")}
+    emissions_2017 = _emissions_2017(setup)
+    air, kernel = fit_kernel(setup, emissions_2017, AIR_KERNEL_FIT_YEAR)
+    latent_cache: dict = {}
+    engines = {
+        mode: _engine(
+            setup, air, mode, replicas, emissions=emissions_2017, latent_cache=latent_cache
+        )
+        for mode in ("historial", "sin-ejecucion", "plan-escrito")
+    }
     # Superseded: the simulation's kernel, fitted on 2023 (a test year). Reported, not scored.
-    engines["kernel-2023"] = _engine(setup, setup.air, "historial", replicas)
+    engines["kernel-2023"] = _engine(
+        setup, setup.air, "historial", replicas, emissions=emissions_2017, latent_cache=latent_cache
+    )
     main = engines["historial"]
 
     # Weather noise from the fit years only: one-year observed change minus the engine's change.

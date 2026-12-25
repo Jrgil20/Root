@@ -22,8 +22,11 @@ removing a policy never changes the other draws (common random numbers for attri
 """
 from __future__ import annotations
 
+import functools
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 from scipy import special
@@ -31,6 +34,12 @@ from scipy import special
 from core.credibilidad import DEFAULT_RHO, Measure, _stream, draw_execution
 
 GROUPS: tuple[str, ...] = ("property", "violent")
+
+
+@functools.cache
+def _normal_z(level: float) -> float:
+    """Two-sided standard normal quantile for a confidence level in (0, 1)."""
+    return float(special.ndtri(0.5 + level / 2.0))
 
 
 @dataclass(frozen=True)
@@ -50,9 +59,9 @@ class EffectSize:
 
     def draw_reduction(self, rng: np.random.Generator) -> float:
         """Reduction in the treated area, 1 - 1/OR, with log(OR) normal from the interval."""
-        z = special.ndtri(0.5 + self.level / 2)
-        se = (np.log(self.upper) - np.log(self.lower)) / (2 * z)
-        odds = np.exp(rng.normal(np.log(self.odds_ratio), se))
+        z = _normal_z(self.level)
+        se = (math.log(self.upper) - math.log(self.lower)) / (2.0 * z)
+        odds = math.exp(rng.normal(math.log(self.odds_ratio), se))
         return float(1.0 - 1.0 / odds)
 
 
@@ -97,20 +106,23 @@ class CrimeModel:
     def baseline(self, log_rate0: np.ndarray, *, n_years: int, seed: int,
                  replica: int) -> np.ndarray:
         """(n_years, n, groups) baseline rates, no intervention."""
-        n = len(self.codes)
-        eps = np.empty((n_years, n, len(GROUPS)))
+        n, g_count = len(self.codes), len(GROUPS)
+        x = np.asarray(log_rate0, dtype=float).copy()
+        if x.shape != (n, g_count):
+            raise ValueError("log_rate0 must be (n, groups)")
+        eps = np.empty((n_years, n, g_count))
         for c, code in enumerate(self.codes):
             for g, group in enumerate(GROUPS):
                 eps[:, c, g] = _stream(seed, replica, "crime-noise", code, group).standard_normal(
                     n_years)
-        x = np.asarray(log_rate0, dtype=float).copy()
-        if x.shape != (n, len(GROUPS)):
-            raise ValueError("log_rate0 must be (n, groups)")
-        out = np.empty((n_years, n, len(GROUPS)))
+        log_mean = self.log_mean
+        phi = self.phi
+        sigma = self.sigma
+        out = np.empty((n_years, n, g_count))
         for t in range(n_years):
-            x = self.log_mean + self.phi * (x - self.log_mean) + self.sigma * eps[t]
-            out[t] = np.exp(x)
-        return out
+            x = log_mean + phi * (x - log_mean) + sigma * eps[t]
+            out[t] = x
+        return np.exp(out, out=out)
 
 
 def simulate_security(
@@ -124,27 +136,59 @@ def simulate_security(
     replica: int,
     spillover: tuple[float, float],
     rho: float = DEFAULT_RHO,
+    baseline: np.ndarray | None = None,
+    latent_cache: dict[tuple[Any, ...], Any] | None = None,
 ) -> np.ndarray:
     """(n_years, n, groups) crime rates for one replica of one scenario."""
     lo, hi = spillover
     if lo > hi:
         raise ValueError("spillover must be (low, high) with low <= high")
-    rates = model.baseline(log_rate0, n_years=n_years, seed=seed, replica=replica)
+    if not 0.0 <= rho < 1.0:
+        raise ValueError("rho must lie in [0, 1)")
+    if n_years < 0:
+        raise ValueError("n_years must be non-negative")
+    n = len(model.codes)
+    if baseline is None:
+        rates = model.baseline(log_rate0, n_years=n_years, seed=seed, replica=replica)
+    else:
+        rates = np.array(baseline, dtype=float, copy=True)
+        if rates.shape != (n_years, n, len(GROUPS)):
+            raise ValueError(
+                f"baseline must have shape ({n_years}, {n}, {len(GROUPS)}), got {rates.shape}"
+            )
+    if len(interventions) == 0:
+        theta_arr = np.asarray(theta, dtype=float)
+        if theta_arr.shape != (0,):
+            raise ValueError(f"theta must have shape (0,), got {theta_arr.shape}")
+        return rates
     measures = [iv.measure for iv in interventions]
-    executed = draw_execution(theta, measures, n_years=n_years, seed=seed, replica=replica,
-                              rho=rho)
+    executed = draw_execution(
+        theta,
+        measures,
+        n_years=n_years,
+        seed=seed,
+        replica=replica,
+        rho=rho,
+        latent_cache=latent_cache,
+    )
     share = lo + (hi - lo) * _stream(seed, replica, "spillover").random()
-    near = model.neighbors.astype(float)
     for iv, row in zip(interventions, executed, strict=True):
-        if iv.communes.shape != (len(model.codes),):
+        if iv.communes.shape != (n,):
             raise ValueError(f"intervention {iv.measure.id}: mask has the wrong length")
+        if not np.any(row):
+            continue
+        treated_idx = np.flatnonzero(iv.communes)
+        if treated_idx.size == 0:
+            continue
+        exposed_idx = np.flatnonzero(
+            model.neighbors[:, treated_idx].any(axis=1) & ~iv.communes
+        )
         progress = np.minimum(np.cumsum(row) / iv.years_to_full, 1.0)  # (years,)
-        treated = iv.communes.astype(float)
-        exposed_neighbors = np.minimum(near @ treated, 1.0) * (1 - treated)
         for g, group in enumerate(GROUPS):
             reduction = iv.effects[group].draw_reduction(
                 _stream(seed, replica, "effect", iv.measure.id, group))
             cut = iv.coverage * progress[:, None] * reduction  # (years, 1)
-            rates[:, :, g] *= 1 - cut * treated[None, :]
-            rates[:, :, g] *= 1 - share * cut * exposed_neighbors[None, :]
+            rates[:, treated_idx, g] *= 1.0 - cut
+            if share != 0.0 and exposed_idx.size > 0:
+                rates[:, exposed_idx, g] *= 1.0 - share * cut
     return rates

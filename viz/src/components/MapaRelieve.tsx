@@ -11,7 +11,7 @@ import { apilarNivel } from '../lib/capas'
 import { claseFondo, variableDeClase } from '../lib/fondo'
 import { radioDisco } from '../lib/lena'
 import { poligonoMayor, proyectarGeometria, puntoInterior, type Pt } from '../lib/proyeccion'
-import { aRgb, CAPAS, curva, estiloRelieve, mezclar, textoRgb, TRAZOS_FLUJO, type RGB } from '../lib/relieve'
+import { aRgb, CAPAS, curva, estiloRelieve, textoRgb } from '../lib/relieve'
 import { esGranSantiago, limitesDe, type Limites } from '../lib/vista'
 import { caudalDeRio, estadoDeRio, type PropsMapa } from './MapaPapel'
 import { TarjetaMapa } from './Papel'
@@ -29,12 +29,8 @@ const CAMARA = {
   'gran-santiago': { pitch: 60, bearing: 68, dz: 0.15 },
   region: { pitch: 40, bearing: 24, dz: 0.4 },
 } as const
-const DURACION_COLOR = 320
 const ESPERA_CARGA_MS = 20_000
 const RADIO_DISCO_M = 7000
-/** cada cuánto avanza el brillo de los ríos y cuánto dura un latido de las estaciones */
-const PASO_FLUJO_MS = 55
-const DURACION_CAUDAL = 380
 /** Opacidad de la red de fondo y de las estaciones cuando se muestra el agua (los ríos con nombre usan el estado de cada tramo). */
 const OPACIDAD_AGUA: readonly [string, 'line-opacity', number][] = [
   [CAPAS.riosBase, 'line-opacity', 0.8],
@@ -234,42 +230,20 @@ export default function MapaRelieve(p: Props) {
     ;(m.getSource('rotulos') as GeoJSONSource | undefined)?.setData(prep.rotulos)
   }, [listo, prep])
 
-  // Color de cada comuna: cambia en el mismo gesto que el dato, con una transición corta.
-  const colores = useRef(new Map<number, RGB | null>())
+  // Color de cada comuna: se pinta directo, sin interpolación rAF.
   useEffect(() => {
     const m = mapa.current
     if (!m || !listo) return
     const cs = getComputedStyle(document.documentElement)
     const d = { modo: p.modo, cortes: p.cortes, puntos: p.puntos, difs: p.difs, difMax: p.difMax, mejor: p.mejor, lena: p.lena, pasa: p.agua?.pasa }
-    const destino = p.features.map((f) => {
+    p.features.forEach((f, i) => {
       const v = variableDeClase(claseFondo(d, f.properties.codigo, f.properties.simCodigo))
       const sim = f.properties.simCodigo
-      return {
-        color: v ? aRgb(cs.getPropertyValue(v)) : null,
-        cruce: p.modo === 'valor' && !!sim && apilarNivel(p.puntos.get(sim), p.cortes).cruce !== null,
-      }
+      const c = v ? aRgb(cs.getPropertyValue(v)) : null
+      const cruce = p.modo === 'valor' && !!sim && apilarNivel(p.puntos.get(sim), p.cortes).cruce !== null
+      m.setFeatureState({ source: 'comunas', id: i }, { color: c ? textoRgb(c) : null, dato: c !== null, cruce })
     })
-    const desde = destino.map((x, i) => colores.current.get(i) ?? x.color)
-    const pintar = (t: number) => {
-      destino.forEach((x, i) => {
-        const a = desde[i]
-        const c = x.color && a ? mezclar(a, x.color, t) : x.color
-        colores.current.set(i, c)
-        m.setFeatureState({ source: 'comunas', id: i }, { color: c ? textoRgb(c) : null, dato: c !== null, cruce: x.cruce })
-      })
-    }
-    if (p.reducido || colores.current.size === 0) {
-      pintar(1)
-      return
-    }
-    const t0 = performance.now()
-    let cuadro = requestAnimationFrame(function paso(ahora) {
-      const t = Math.min(1, (ahora - t0) / DURACION_COLOR)
-      pintar(1 - Math.pow(1 - t, 3))
-      if (t < 1) cuadro = requestAnimationFrame(paso)
-    })
-    return () => cancelAnimationFrame(cuadro)
-  }, [listo, prep, p.features, p.modo, p.cortes, p.puntos, p.difs, p.difMax, p.mejor, p.lena, p.agua?.pasa, p.reducido])
+  }, [listo, prep, p.features, p.modo, p.cortes, p.puntos, p.difs, p.difMax, p.mejor, p.lena, p.agua?.pasa])
 
   // Comuna elegida.
   const elegida = useRef<number | null>(null)
@@ -318,11 +292,10 @@ export default function MapaRelieve(p: Props) {
   }, [listo, prep, p.features, p.modo, p.lena])
 
   // El agua. Los ríos con nombre se cargan una vez desde nuestro trazado; ancho, color y brillo son estado de
-  // cada tramo y siguen al caudal de lo que se mira (el ancho, con una transición corta). Se muestran u
-  // ocultan con el estado `ver`, no vaciando la fuente (ver capaRio en relieve.ts).
+  // cada tramo y se pintan directo según el caudal. Se muestran u ocultan con el
+  // estado `ver`, no vaciando la fuente (ver capaRio en relieve.ts).
   const aguaActiva = p.modo === 'agua' ? p.agua : null
   const riosCargados = useRef<unknown>(null)
-  const anchos = useRef<number[]>([])
   useEffect(() => {
     const m = mapa.current
     const agua = p.agua
@@ -331,7 +304,6 @@ export default function MapaRelieve(p: Props) {
     for (const [id, prop, valor] of OPACIDAD_AGUA) if (m.getLayer(id)) m.setPaintProperty(id, prop, hay ? valor : 0)
     if (riosCargados.current !== agua.rios) {
       riosCargados.current = agua.rios
-      anchos.current = []
       ;(m.getSource('rios') as GeoJSONSource | undefined)?.setData(
         fc(agua.rios.map((r, i) => ({ type: 'Feature', id: i, properties: {}, geometry: { type: 'LineString', coordinates: r.coords } }))),
       )
@@ -342,35 +314,21 @@ export default function MapaRelieve(p: Props) {
     }
     const cs = getComputedStyle(document.documentElement)
     const papel = (e: EstadoCaudal) => cs.getPropertyValue(PAPEL_ESTADO[e]).trim() || '#1f6fb2'
-    const destino = agua.rios.map((r) => anchoRio(caudalDeRio(r, agua), r.clase))
     agua.rios.forEach((r, i) => {
       const e = estadoDeRio(r, agua)
       m.setFeatureState(
         { source: 'rios', id: i },
-        { ver: 1, color: papel(e), brillo: BRILLO_ESTADO[e], sel: !!r.nombre && claveCauce(r.nombre) === agua.cauceElegido },
+        {
+          ver: 1,
+          color: papel(e),
+          brillo: BRILLO_ESTADO[e],
+          sel: !!r.nombre && claveCauce(r.nombre) === agua.cauceElegido,
+          ancho: anchoRio(caudalDeRio(r, agua), r.clase),
+        },
       )
     })
-    const desde = anchos.current.length === destino.length ? [...anchos.current] : destino
-    const poner = (t: number) => {
-      destino.forEach((w, i) => {
-        const a = desde[i]! + (w - desde[i]!) * t
-        anchos.current[i] = a
-        m.setFeatureState({ source: 'rios', id: i }, { ancho: a })
-      })
-    }
-    if (p.reducido || desde === destino) {
-      poner(1)
-      return
-    }
-    const t0 = performance.now()
-    let cuadro = requestAnimationFrame(function paso(ahora) {
-      const t = Math.min(1, (ahora - t0) / DURACION_CAUDAL)
-      poner(1 - Math.pow(1 - t, 3))
-      if (t < 1) cuadro = requestAnimationFrame(paso)
-    })
-    return () => cancelAnimationFrame(cuadro)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listo, !!aguaActiva, p.agua?.rios, p.agua?.clave, p.agua?.cauceElegido, p.reducido])
+  }, [listo, !!aguaActiva, p.agua?.rios, p.agua?.clave, p.agua?.cauceElegido])
 
   // Estaciones: los puntos se cargan una vez; el color del estado del caudal, cuál está elegida y si se ven
   // son estado de cada punto, igual que en los ríos.
@@ -405,23 +363,6 @@ export default function MapaRelieve(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listo, !!aguaActiva, p.agua?.estaciones, p.agua?.elegida, p.agua?.clave])
 
-  // Movimiento del agua: el brillo corre aguas abajo. Quieto si se pidió menos movimiento.
-  const hayAgua = !!aguaActiva
-  useEffect(() => {
-    const m = mapa.current
-    if (!m || !listo || !hayAgua || p.reducido) return
-    let pasoPrevio = -1
-    let cuadro = requestAnimationFrame(function anima(ahora) {
-      const paso = Math.floor(ahora / PASO_FLUJO_MS) % TRAZOS_FLUJO.length
-      if (paso !== pasoPrevio) {
-        for (const id of [CAPAS.flujoBase, CAPAS.flujo]) if (m.getLayer(id)) m.setPaintProperty(id, 'line-dasharray', TRAZOS_FLUJO[paso] as number[])
-        pasoPrevio = paso
-      }
-      cuadro = requestAnimationFrame(anima)
-    })
-    return () => cancelAnimationFrame(cuadro)
-  }, [listo, hayAgua, p.reducido])
-
   // Río elegido: se le pone un contorno oscuro y la cámara va a él, para que cambiar de río se vea en el mapa.
   const focoPrevio = useRef<string | null>(null)
   const [vuelta, setVuelta] = useState(0)
@@ -452,14 +393,10 @@ export default function MapaRelieve(p: Props) {
     if (!c || c.zoom === undefined || !c.center) return
     // El centro es el de la caja del río: con la cámara inclinada, el que propone el mapa lo deja en una esquina.
     const centro: [number, number] = [(foco[0] + foco[2]) / 2, (foco[1] + foco[3]) / 2]
-    const destino = { center: centro, zoom: c.zoom - 0.25, bearing: cam.bearing, pitch: cam.pitch }
-    if (p.reducido) m.jumpTo(destino)
-    else m.easeTo({ ...destino, duration: 1300 })
-  }, [listo, aguaActiva, aguaActiva?.foco, p.reducido])
+    m.jumpTo({ center: centro, zoom: c.zoom - 0.25, bearing: cam.bearing, pitch: cam.pitch })
+  }, [listo, aguaActiva, aguaActiva?.foco])
 
   // Encuadre: Gran Santiago o toda la región; `reencuadre` fuerza volver aunque no cambie.
-  const encuadrado = useRef(false)
-  const tamPrevio = useRef(0)
   useEffect(() => {
     const m = mapa.current
     if (!m || !listo) return
@@ -475,13 +412,8 @@ export default function MapaRelieve(p: Props) {
       { bearing: cam.bearing, padding: { top: controles + 30, bottom: leyenda * 0.45 + 20, left: 24, right: 24 } },
     )
     if (!c || c.zoom === undefined || !c.center) return
-    const destino = { center: c.center, zoom: c.zoom + cam.dz, bearing: cam.bearing, pitch: cam.pitch }
-    // Al cambiar el tamaño de la pantalla se reencuadra sin animación.
-    if (!encuadrado.current || p.reducido || tamPrevio.current !== tam) m.jumpTo(destino)
-    else m.easeTo({ ...destino, duration: 1100 })
-    encuadrado.current = true
-    tamPrevio.current = tam
-  }, [listo, prep, p.encuadre, p.reencuadre, p.reducido, tam, vuelta])
+    m.jumpTo({ center: c.center, zoom: c.zoom + cam.dz, bearing: cam.bearing, pitch: cam.pitch })
+  }, [listo, prep, p.encuadre, p.reencuadre, tam, vuelta])
 
   const hov = hover ? p.features[hover.i] : undefined
   const tag = hov ? p.etiqueta(hov) : null

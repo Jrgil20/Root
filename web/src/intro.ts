@@ -49,8 +49,8 @@ export type IntroHandle = {
 
 // Any of these cancels the automatic scroll back to the logo.
 const USER_INPUT = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
-const REVERSE_MS = 1800;
-const GLOBE_FADE_MS = 600; // keep in sync with .sim #map transition in simulator.css
+const REVERSE_MS = 300;
+const GLOBE_FADE_MS = 0;
 
 /**
  * Scroll-driven intro: the period of "root." is the globe. Scrolling down
@@ -75,6 +75,7 @@ export function startIntro({ spacer, layer, box, roots: rootsCanvas, sim }: Elem
   // until the user has actually moved away from it.
   let armed = true;
   let returning = false;
+  let disposed = false;
 
   function update() {
     raf = 0;
@@ -126,12 +127,13 @@ export function startIntro({ spacer, layer, box, roots: rootsCanvas, sim }: Elem
     }
   }
 
-  // First time the globe is drawn it fades in over the ink period (continents
-  // "emerge" from the dot); the placeholder goes away once it's covered.
+  // First time the globe is drawn it appears immediately over the ink period
+  // (GLOBE_FADE_MS = 0); the placeholder dot is hidden once covered.
   function revealGlobe(root: HTMLElement) {
     if (root.classList.contains("globe-in")) return;
     root.classList.add("globe-in");
-    setTimeout(() => (dot.style.opacity = "0"), GLOBE_FADE_MS);
+    if (GLOBE_FADE_MS > 0) setTimeout(() => (dot.style.opacity = "0"), GLOBE_FADE_MS);
+    else dot.style.opacity = "0";
   }
 
   function commit() {
@@ -150,11 +152,11 @@ export function startIntro({ spacer, layer, box, roots: rootsCanvas, sim }: Elem
     setHomeDisabled(false);
     scrollTo(0, 0);
     // Entering the real simulator is only through the "Entrar al simulador" button
-    // (src/simulador.ts); the "intro-fin" scroll-to-enter gesture is not armed.
+    // (src/simulador.ts).
   }
 
   async function reopen() {
-    if (!sim || !committed || returning) return;
+    if (disposed || !sim || !committed || returning) return;
     const { root, api } = sim;
     // One click only: the button stays disabled (also for keyboard, which
     // pointer-events doesn't block) until the simulator is entered again.
@@ -165,6 +167,7 @@ export function startIntro({ spacer, layer, box, roots: rootsCanvas, sim }: Elem
     scrollTo(0, 0);
     await api.goHome();
     root.style.pointerEvents = "";
+    if (disposed) return;
 
     // Undo the commit, landing exactly at the end of the intro (same frame
     // the simulator was showing), then scroll back up to the logo.
@@ -189,11 +192,17 @@ export function startIntro({ spacer, layer, box, roots: rootsCanvas, sim }: Elem
   }
 
   function autoScrollToTop() {
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const dur = reduced ? 0 : REVERSE_MS;
+    if (dur === 0) {
+      scrollTo(0, 0);
+      return;
+    }
     const y0 = scrollY;
     const t0 = performance.now();
     USER_INPUT.forEach((type) => addEventListener(type, stopAutoScroll, { passive: true }));
     const step = (now: number) => {
-      const t = Math.min(1, (now - t0) / REVERSE_MS);
+      const t = clamp01((now - t0) / dur);
       scrollTo(0, y0 * (1 - ease(t)));
       if (t < 1) autoRaf = requestAnimationFrame(step);
       else stopAutoScroll();
@@ -238,6 +247,7 @@ export function startIntro({ spacer, layer, box, roots: rootsCanvas, sim }: Elem
 
   return {
     dispose() {
+      disposed = true;
       stopAutoScroll();
       unlisten();
     },

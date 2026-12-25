@@ -29,6 +29,7 @@ Uso (desde la raíz del repo):  python -I datos/viz/build_inversion.py
 
 import csv
 import json
+import re
 import statistics
 import sys
 from datetime import date
@@ -151,6 +152,40 @@ def valores_por_comuna(codigos: list[str]) -> dict[str, dict]:
     return out
 
 
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _fecha_iso_valida(valor: object) -> str | None:
+    if not isinstance(valor, str) or not _ISO_DATE_RE.match(valor):
+        return None
+    try:
+        date.fromisoformat(valor)
+    except ValueError:
+        return None
+    return valor
+
+
+def _fecha_manifiesto(ruta: Path, *, solo_patron: str | None = None) -> str | None:
+    """Última fecha ISO `descargado` en `archivos` de un manifest.json, o None si falta."""
+    if not ruta.exists():
+        return None
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    archivos = datos.get("archivos")
+    if not isinstance(archivos, dict):
+        return None
+    fechas = [
+        f
+        for k, entry in archivos.items()
+        if isinstance(entry, dict)
+        and (solo_patron is None or solo_patron in k.lower())
+        and (f := _fecha_iso_valida(entry.get("descargado"))) is not None
+    ]
+    return max(fechas) if fechas else None
+
+
 def main() -> int:
     nombres = {r["codigo_comuna"].strip(): r["comuna"] for r in leer(COMUNAS)}
     codigos = sorted(nombres)
@@ -165,7 +200,11 @@ def main() -> int:
         print(f"Error: el detalle SEIA no cuadra con inversion_evaluada en {descuadre}")
         return 1
 
+    fecha_dga = _fecha_manifiesto(ROOT / "data" / "dga" / "manifest.json", solo_patron="decretos")
+    fecha_energia = _fecha_manifiesto(ROOT / "data" / "energia" / "manifest.json")
+    fecha_seia = _fecha_manifiesto(ROOT / "data" / "seia" / "manifest.json")
     anio_seia = max(r["fecha_presentacion"] for r in filas_seia)[:4]
+    periodo_energia = f"{fecha_energia} (foto)" if fecha_energia else "fecha desconocida (foto)"
     indicadores = [
         {
             "id": "escasez_hidrica",
@@ -175,6 +214,7 @@ def main() -> int:
             "mejor": "menor",
             "fuente": "DGA (MOP)",
             "periodo": "2008–2023",
+            **({"descargado": fecha_dga} if fecha_dga else {}),
         },
         {
             "id": "sequia_futura",
@@ -193,7 +233,8 @@ def main() -> int:
             "unidad": "MVA",
             "mejor": "mayor",
             "fuente": "Coordinador Eléctrico Nacional (Infotécnica)",
-            "periodo": "2026-11-21 (foto)",
+            "periodo": periodo_energia,
+            **({"descargado": fecha_energia} if fecha_energia else {}),
         },
         {
             "id": "inversion_evaluada",
@@ -203,6 +244,7 @@ def main() -> int:
             "mejor": "mayor",
             "fuente": "SEIA (SEA)",
             "periodo": f"2015–{anio_seia}",
+            **({"descargado": fecha_seia} if fecha_seia else {}),
         },
     ]
     salida = {
@@ -222,6 +264,7 @@ def main() -> int:
             "un proyecto que nombra varias comunas cuenta una vez en cada una",
             "fuente": "SEIA (SEA), data/seia/proyectos_rm.csv",
             "periodo": f"{SEIA_DESDE[:4]}–{anio_seia}",
+            **({"descargado": fecha_seia} if fecha_seia else {}),
             "nota": "Cada proyecto aporta exactamente +1 al conteo (aporte); inversion_musd es "
             "contexto (null si falta) y no se suma al indicador. Orden: fecha_presentacion descendente.",
         },

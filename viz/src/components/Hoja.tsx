@@ -1,5 +1,12 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { safeUrl } from '../lib/format'
+import {
+  CLASE_MODO_FUENTE,
+  ETIQUETA_MODO_FUENTE,
+  FUENTES_FALLBACK,
+  leerFuentes,
+  type CatalogoFuentes,
+} from '../lib/fuentes'
 import type { DefPestana, DefSeccion, SeccionId } from '../lib/pestanas'
 import type { Politica } from '../lib/types'
 
@@ -54,32 +61,72 @@ export function Hoja({ pestana, secciones, abierta, onSeccion, children }: Props
   )
 }
 
-/** Fuentes públicas de los datos (las mismas del README del proyecto). */
-const FUENTES: readonly { sigla: string; que: string }[] = [
-  { sigla: 'SINCA, Ministerio del Medio Ambiente', que: 'PM2,5 medido por estación.' },
-  { sigla: 'RETC', que: 'Emisiones por comuna y por fuente.' },
-  { sigla: 'INE', que: 'Censos 2017 y 2024.' },
-  { sigla: 'CEAD', que: 'Delitos de mayor connotación social por comuna.' },
-  { sigla: 'ECOS-Chile y SMA', que: 'Cumplimiento del plan de descontaminación.' },
-  { sigla: 'DGA, compilación (CR)2', que: 'Caudal medio mensual por estación, 1980–2017 (CC0).' },
-  { sigla: 'OpenStreetMap', que: 'Trazado de los ríos (ODbL).' },
-]
-
 /** Quita las rutas internas del repo que algunas citas traen entre paréntesis: no le dicen nada a quien lee. */
 const limpiarCita = (c: string | undefined): string => (c ?? '').replace(/\s*\((?:data|docs|results)\/[^)]*\)/g, '')
 
-/** Bibliografía: fuentes de datos y la cita de cada plan o medida que el modelo usa. */
-export function VistaFuentes({ politicas }: { politicas: Politica[] }) {
+/** Bibliografía: fuentes de datos activas (con fechas, licencias y modo de actualización) y citas de cada plan. */
+export function VistaFuentes({ politicas, fuentes }: { politicas: Politica[]; fuentes?: CatalogoFuentes | null }) {
+  const [cargado, setCargado] = useState<CatalogoFuentes | null>(null)
+  useEffect(() => {
+    if (fuentes !== undefined) return
+    let vivo = true
+    fetch('datos/fuentes.json', { cache: 'no-cache', credentials: 'omit' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((raw) => {
+        const parsed = leerFuentes(raw)
+        if (vivo && parsed) setCargado(parsed)
+      })
+      .catch(() => undefined)
+    return () => {
+      vivo = false
+    }
+  }, [fuentes])
+
+  const catalogo = fuentes ?? cargado ?? FUENTES_FALLBACK
+  const activas = catalogo.fuentes.filter((f) => f.usaEnUi)
   const citas = politicas.filter((p) => p.cita)
+
   return (
     <div className="v-fuentes">
+      <p className="nota">
+        {catalogo.actualizacionDatos ? (
+          <>
+            Última descarga de datos: <b>{catalogo.actualizacionDatos}</b> ·{' '}
+          </>
+        ) : (
+          'Catálogo básico · '
+        )}
+        Actualizar todo: <code>{catalogo.comandos.completo}</code> · Regenerar sin descargar: <code>{catalogo.comandos.offline}</code>
+      </p>
       <ul className="fuentes">
-        {FUENTES.map((f) => (
-          <li key={f.sigla}>
-            <b>{f.sigla}</b>
-            <span>{f.que}</span>
-          </li>
-        ))}
+        {activas.map((f) => {
+          const url = safeUrl(f.url)
+          const meta = [
+            f.proveedor,
+            f.periodo,
+            f.descargado ? `descarga ${f.descargado}` : 'sin fecha registrada',
+            f.licencia,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+          return (
+            <li key={f.id}>
+              <b>
+                {url ? (
+                  <a href={url} target="_blank" rel="noopener noreferrer">
+                    {f.nombre}
+                  </a>
+                ) : (
+                  f.nombre
+                )}
+              </b>
+              <span>
+                <span className={`sello ${CLASE_MODO_FUENTE[f.modo]}`}>{ETIQUETA_MODO_FUENTE[f.modo]}</span>{' '}
+                {meta}
+              </span>
+            </li>
+          )
+        })}
       </ul>
       {citas.length > 0 && (
         <details className="limites fuentes-planes">

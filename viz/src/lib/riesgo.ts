@@ -43,14 +43,17 @@ const esNum = (v: number | undefined): v is number => typeof v === 'number' && N
 export function riesgoPorPosicion(valores: ReadonlyMap<string, number>, mejor: Variable['mejor']): Map<string, number> {
   const out = new Map<string, number>()
   const n = valores.size
-  for (const [codigo, v] of valores) {
-    if (n < 2) {
-      out.set(codigo, 50)
-      continue
-    }
-    let mejores = 0
-    for (const x of valores.values()) if (mejor === 'menor' ? x < v : x > v) mejores++
-    out.set(codigo, (mejores / (n - 1)) * 100)
+  if (n < 2) {
+    for (const codigo of valores.keys()) out.set(codigo, 50)
+    return out
+  }
+  const entradas = Array.from(valores.entries())
+  entradas.sort(mejor === 'menor' ? (a, b) => a[1] - b[1] : (a, b) => b[1] - a[1])
+  const denom = n - 1
+  let mejores = 0
+  for (let i = 0; i < n; i++) {
+    if (i > 0 && entradas[i]![1] !== entradas[i - 1]![1]) mejores = i
+    out.set(entradas[i]![0], (mejores / denom) * 100)
   }
   return out
 }

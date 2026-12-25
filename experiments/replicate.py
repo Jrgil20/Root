@@ -2,15 +2,28 @@
 from __future__ import annotations
 
 import csv
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 from core.mm1 import run_mm1
 from core.stats import ci
 
 
-def replicate(fn, n: int = 20, **params) -> dict[str, tuple[float, float]]:
+def _run_seed(seed: int, fn, params: dict) -> dict[str, float]:
+    return fn(seed=seed, **params)
+
+
+def replicate(
+    fn, n: int = 20, *, max_workers: int = 1, **params
+) -> dict[str, tuple[float, float]]:
     """Run fn(seed=i, **params) for i in range(n); return {metric: (mean, half_width)}."""
-    runs = [fn(seed=i, **params) for i in range(n)]
+    if max_workers > 1 and n > 1:
+        worker = partial(_run_seed, fn=fn, params=params)
+        with ProcessPoolExecutor(max_workers=max_workers) as pool:
+            runs = list(pool.map(worker, range(n)))
+    else:
+        runs = [fn(seed=i, **params) for i in range(n)]
     return {k: ci([r[k] for r in runs]) for k in runs[0]}
 
 

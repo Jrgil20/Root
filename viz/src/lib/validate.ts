@@ -280,9 +280,11 @@ export function validarSimulacion(raw: unknown): Resultado {
     if (n === 0) e.push('"trayectorias" no tiene ninguna serie.')
   }
 
+  let origenAireValidado: OrigenAireMapa | undefined
   if (raw.origen_aire !== undefined) {
     const r = validarOrigenAire(raw.origen_aire)
     if (!r.ok) e.push(...r.errores)
+    else origenAireValidado = r.valor
   }
 
   if (e.length > 0 || !meta) return { ok: false, errores: e.slice(0, 14) }
@@ -333,9 +335,8 @@ export function validarSimulacion(raw: unknown): Resultado {
     }
     out.flujos = fl
   }
-  if (raw.origen_aire !== undefined) {
-    const r = validarOrigenAire(raw.origen_aire)
-    if (r.ok) out.origen_aire = r.valor
+  if (origenAireValidado !== undefined) {
+    out.origen_aire = origenAireValidado
   }
   if (esObj(raw.aportes)) {
     const ap: Aportes = {}

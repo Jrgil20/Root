@@ -59,7 +59,19 @@ def descargar(url: str, ruta: Path, manifiesto: dict, *, datos: dict | None = No
     return contenido
 
 
-def escribir_manifiesto(carpeta: Path, fuente: str, manifiesto: dict, **extra) -> None:
-    (carpeta / "manifest.json").write_text(json.dumps(
-        {"fuente": fuente, **extra, "archivos": manifiesto}, ensure_ascii=False, indent=1) + "\n",
-        encoding="utf-8")
+def escribir_manifiesto(carpeta: Path, fuente: str, manifiesto: dict, *,
+                        merge: bool = False, **extra) -> None:
+    ruta = carpeta / "manifest.json"
+    existente: dict = {}
+    if merge and ruta.exists():
+        leido = json.loads(ruta.read_text(encoding="utf-8"))
+        if not isinstance(leido, dict):
+            raise ValueError(
+                f"El manifiesto {ruta} debe contener un objeto JSON, se obtuvo {type(leido).__name__}"
+            )
+        existente = leido
+    prev_archivos = existente.get("archivos")
+    archivos = ({**prev_archivos, **manifiesto}
+                if isinstance(prev_archivos, dict) else dict(manifiesto))
+    salida = {**existente, "fuente": fuente, **extra, "archivos": archivos}
+    ruta.write_text(json.dumps(salida, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

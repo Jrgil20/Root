@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { fmt } from '../lib/format'
 import { CORTES_OCUPACION, estadoOcupacion, frecuenciaSaturacion, serieOcupacion, type Evento, type OpcionesAbm, type ParametrosAbm } from '../lib/mudanzasAbm'
 import { nivel, papelNivel } from '../lib/niveles'
@@ -65,13 +66,15 @@ interface Props {
   onSeleccionar: (codigo: string) => void
 }
 
+const SIN_CORRIDAS: NonNullable<SimulacionAbm['corridas']> = []
+
 export function VistaMudanzas({ datos, resultado, calculando, opciones, onOpciones, anio, seleccionada, onSeleccionar }: Props) {
   const activos = new Set(opciones.activos ?? [])
   const t = Math.max(0, datos.anios.indexOf(anio))
   const comuna = seleccionada >= 0 ? datos.comunas[seleccionada] : undefined
-  const corridas = resultado?.corridas ?? []
-  const saturadas = frecuenciaSaturacion(corridas, t)
-  const veces = new Map(saturadas.map((s) => [s.comuna, s.corridas]))
+  const corridas = resultado?.corridas ?? SIN_CORRIDAS
+  const saturadas = useMemo(() => frecuenciaSaturacion(corridas, t), [corridas, t])
+  const veces = useMemo(() => new Map(saturadas.map((s) => [s.comuna, s.corridas])), [saturadas])
 
   const alternar = (ev: DefEvento) => {
     const sig = new Set(activos)
@@ -81,7 +84,10 @@ export function VistaMudanzas({ datos, resultado, calculando, opciones, onOpcion
     onOpciones({ ...opciones, eventos, activos: [...sig] })
   }
 
-  const serie = comuna && corridas.length > 0 ? serieOcupacion(corridas, seleccionada) : null
+  const serie = useMemo(
+    () => (comuna && corridas.length > 0 ? serieOcupacion(corridas, seleccionada) : null),
+    [comuna, corridas, seleccionada],
+  )
   const p50 = serie?.p50[t]
   const hayDato = p50 !== undefined && Number.isFinite(p50)
   const estado = hayDato ? estadoOcupacion(p50, veces.get(seleccionada) ?? 0, corridas.length) : null

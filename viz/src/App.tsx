@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Anios, ControlesMapa, Leyenda } from './components/Marco'
 import logoRoot from './assets/logo-root.png'
-import { Cargando } from './components/Cargando'
 import { Mapa } from './components/Mapa'
 import type { AguaMapa, Cinta, Encuadre } from './components/MapaPapel'
 import { VistaAgua, type SimAgua } from './components/VistaAgua'
@@ -17,6 +16,7 @@ import { anotar, emparejar, featuresDeRespaldo, leerFeatures, type GeoFeature } 
 import { accionDeTecla, etiquetaModelo, pasoDemo, resumirDiferencias, } from './lib/interaccion'
 import { comoVariables, indicadoresInversion, leerInversion, sumarIndicadores, unionIndicadores } from './lib/inversion'
 import { leerLena, type Zona } from './lib/lena'
+import type { CatalogoFuentes } from './lib/fuentes'
 import type { Horizonte } from './lib/load'
 import { CORTES_OCUPACION, bandaOcupacion, leerParametrosAbm } from './lib/mudanzasAbm'
 import { useSimulacionAbm } from './lib/useSimulacionAbm'
@@ -65,6 +65,7 @@ interface Props {
   demografiaRaw?: unknown
   aguaRaw?: { caudales: unknown; rios: unknown }
   inversionRaw?: unknown
+  fuentes?: CatalogoFuentes | null
   /** horizonte cargado y cómo pedir el otro; sin `onHorizonte` no se ofrece el cambio */
   horizonte?: Horizonte
   onHorizonte?: (h: Horizonte) => void
@@ -95,7 +96,7 @@ function useMovimientoReducido(): boolean {
   return r
 }
 
-export function Simulador({ data, geoRaw, lenaRaw, demografiaRaw, aguaRaw, inversionRaw, horizonte = '10', onHorizonte, cambiandoHorizonte = false }: Props) {
+export function Simulador({ data, geoRaw, lenaRaw, demografiaRaw, aguaRaw, inversionRaw, fuentes = null, horizonte = '10', onHorizonte, cambiandoHorizonte = false }: Props) {
   const anios = data.meta.anios
   const extrapolados = useMemo(() => new Set(data.meta.anios_extrapolados ?? []), [data.meta.anios_extrapolados])
   const conDato = useMemo(() => variablesConDato(data), [data])
@@ -120,10 +121,6 @@ export function Simulador({ data, geoRaw, lenaRaw, demografiaRaw, aguaRaw, inver
   const [aguaJugando, setAguaJugando] = useState(false)
   /** «¿qué pasaría si…?» del agua: escenario y década que se reproduce; null = se mira lo medido */
   const [aguaSim, setAguaSim] = useState<{ escenario: EscenarioAgua; replica: number } | null>(null)
-  /** pantalla de espera entre la entrada y el mapa */
-  const [cargando, setCargando] = useState(false)
-  const [mapaListo, setMapaListo] = useState(false)
-  const alListoMapa = useCallback(() => setMapaListo(true), [])
   const vistas = PESTANAS
   const reducido = useMovimientoReducido()
 
@@ -178,7 +175,7 @@ export function Simulador({ data, geoRaw, lenaRaw, demografiaRaw, aguaRaw, inver
   /** pestañas cuya sección abierta se cerró a mano: quedan solo los títulos */
   const [plegadas, setPlegadas] = useState<ReadonlySet<PestanaId>>(new Set())
   const [demo, setDemo] = useState(false)
-  // Entrada guiada: se muestra al abrir, salvo con ?directo en la dirección (para ensayar o proyectar sin ella).
+  // Ventana de chat abierta de entrada (sin animaciones ni splash); ?directo abre el mapa directo y Cancelar/Esc la cierran al instante.
   const [onb, setOnb] = useState(() => !new URLSearchParams(window.location.search).has('directo'))
   const [busqueda, setBusqueda] = useState<Busqueda | null>(null)
   /** rango aceptado por variable (id de la opción); vacío = sin límites */
@@ -698,7 +695,6 @@ export function Simulador({ data, geoRaw, lenaRaw, demografiaRaw, aguaRaw, inver
     const guiada = b.contexto !== '' || b.caso !== 'general' || b.sinDatos.length > 0 || Object.keys(b.rangos).length > 0
     setBusqueda(guiada ? b : null)
     setOnb(false)
-    setCargando(true)
     setGuiaIA(null)
     setLecturaCaso(null)
     const n = ++pedido.current
@@ -810,12 +806,24 @@ export function Simulador({ data, geoRaw, lenaRaw, demografiaRaw, aguaRaw, inver
   /** caja del río elegido (sus tramos y su estación), para que el mapa vaya a él */
   const focoAgua = useMemo<readonly [number, number, number, number] | null>(() => {
     if (!agua || !estacion) return null
-    const pts: [number, number][] = [[estacion.lon, estacion.lat]]
-    for (const r of agua.rios) if (r.nombre && claveCauce(r.nombre) === cauceElegido) pts.push(...r.coords)
-    const xs = pts.map((q) => q[0])
-    const ys = pts.map((q) => q[1])
-    const h = pts.length > 1 ? 0.02 : 0.12
-    return [Math.min(...xs) - h, Math.min(...ys) - h, Math.max(...xs) + h, Math.max(...ys) + h]
+    let minX = estacion.lon
+    let maxX = estacion.lon
+    let minY = estacion.lat
+    let maxY = estacion.lat
+    let count = 1
+    for (const r of agua.rios) {
+      if (r.nombre && claveCauce(r.nombre) === cauceElegido) {
+        for (const q of r.coords) {
+          if (q[0] < minX) minX = q[0]
+          if (q[0] > maxX) maxX = q[0]
+          if (q[1] < minY) minY = q[1]
+          if (q[1] > maxY) maxY = q[1]
+          count++
+        }
+      }
+    }
+    const h = count > 1 ? 0.02 : 0.12
+    return [minX - h, minY - h, maxX + h, maxY + h]
   }, [agua, estacion, cauceElegido])
   // Simulación del agua: 500 décadas por escenario para los años de la línea de tiempo; se reproduce una.
   const decadas = useMemo(() => (agua && aguaSim ? sortearDecadas(agua, aguaSim.escenario, anios.length) : null), [agua, aguaSim?.escenario, anios.length])
@@ -885,24 +893,6 @@ export function Simulador({ data, geoRaw, lenaRaw, demografiaRaw, aguaRaw, inver
           }
         : null,
     [agua, aguaAnio, aguaSim, fraccionAgua, anio, idx, estacion?.codigo, pasa, cauceElegido, focoAgua],
-  )
-
-  // Lo que la pantalla de espera dibuja; se arma una vez al abrirla, no en cada render.
-  const riesgoRef = useRef(riesgo)
-  riesgoRef.current = riesgo
-  const mapaCarga = useMemo(
-    () => ({
-      features,
-      rios: agua?.rios ?? [],
-      clase: (f: GeoFeature) => {
-        const r = f.properties.simCodigo ? riesgoRef.current.porCodigo.get(f.properties.simCodigo) : undefined
-        return r && r.indice !== null ? `nivel-${papelNivel(nivel(r.indice, CORTES_RIESGO), CORTES_RIESGO)}` : null
-      },
-      conPlan: (f: GeoFeature) => !!f.properties.simCodigo && zonasSim.has(f.properties.simCodigo),
-    }),
-    // `cargando` entra para que cada apertura tome el riesgo del momento
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [features, agua, zonasSim, cargando],
   )
 
   let hoja: ReactNode = null
@@ -1067,7 +1057,7 @@ export function Simulador({ data, geoRaw, lenaRaw, demografiaRaw, aguaRaw, inver
         }}
       />
     )
-  else if (vista === 'fuentes') hoja = <VistaFuentes politicas={data.politicas} />
+  else if (vista === 'fuentes') hoja = <VistaFuentes politicas={data.politicas} fuentes={fuentes} />
   else if (vista === 'aportes')
     hoja = (
       <VistaAportes
@@ -1120,7 +1110,6 @@ export function Simulador({ data, geoRaw, lenaRaw, demografiaRaw, aguaRaw, inver
           reencuadre={reencuadre}
           reducido={reducido}
           onSeleccionar={setSeleccionada}
-          onListo={alListoMapa}
           etiqueta={textoComuna}
           nombreAccesible={nombreAccesible}
         >
@@ -1165,25 +1154,13 @@ export function Simulador({ data, geoRaw, lenaRaw, demografiaRaw, aguaRaw, inver
       {onb && <Onboarding
           variables={cortas}
           onListo={terminarEntrada}
+          onCerrar={() => setOnb(false)}
           inicio={inicio}
           hasta={anios[anios.length - 1]!}
           urlCaso={urlGuia(import.meta.env.VITE_CASO_URL as string | undefined)}
         />}
-      {cargando && !onb && (
-        <Cargando
-          onFin={() => setCargando(false)}
-          mapa={mapaCarga}
-          pasos={[
-            { texto: busqueda?.contexto ? 'Leyendo tu caso' : 'Preparando la región', listo: !lecturaCaso?.cargando },
-            { texto: `Ubicando las ${data.comunas.length} comunas en el mapa`, listo: mapaListo, etapa: 'comunas' },
-            ...(agua ? [{ texto: `Midiendo los ríos: ${agua.estaciones.length} estaciones de la DGA`, listo: true, etapa: 'rios' as const }] : []),
-            { texto: `Revisando ${data.politicas.length} planes y normas`, listo: true, etapa: 'planes' },
-            { texto: 'Ordenando las comunas por riesgo', listo: true, etapa: 'riesgo' },
-          ]}
-        />
-      )}
 
-      <section className="columna" aria-label="Lectura de la simulación" inert={onb || cargando}>
+      <section className="columna" aria-label="Lectura de la simulación" inert={onb}>
         <header className="cabecera">
           <h1 className="marca">
             {inicio ? (
@@ -1198,10 +1175,16 @@ export function Simulador({ data, geoRaw, lenaRaw, demografiaRaw, aguaRaw, inver
             {data.meta.es_ejemplo ? (
               <p className="etiqueta-ejemplo">Datos de ejemplo</p>
             ) : (
-              etiquetaModelo(data.meta.modelo, data.meta.replicas, (n) => fmt(n, 0)) && (
-                <p className="modelo">{etiquetaModelo(data.meta.modelo, data.meta.replicas, (n) => fmt(n, 0))}</p>
-              )
+              (() => {
+                const et = etiquetaModelo(data.meta.modelo, data.meta.replicas, (n) => fmt(n, 0))
+                const datosMeta = fuentes?.actualizacionDatos ? `Datos ${fuentes.actualizacionDatos}` : ''
+                const texto = [et, datosMeta].filter(Boolean).join(' · ')
+                return texto ? <p className="modelo">{texto}</p> : null
+              })()
             )}
+            <button type="button" className="accion-ligera" onClick={() => setOnb(true)}>
+              Personalizar caso
+            </button>
           </div>
         </header>
         <nav className="pestanas" role="tablist" aria-label="Vistas">

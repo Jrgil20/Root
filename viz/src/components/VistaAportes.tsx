@@ -293,11 +293,12 @@ export function VistaAportes({ codigo, nombre }: Props) {
     )
   }
 
+  const anioLic = lics.estado === 'listo' ? lics.datos.anio : null
   return (
     <div className="v-aportes">
       <div className="aportes-listas" role="group" aria-label="Qué lista ver">
         <button type="button" className="lectura" aria-pressed={lista === 'licitaciones'} onClick={() => cambiar('licitaciones')}>
-          Licitaciones 2024{nLic === null ? '' : ` · ${fmt(nLic, 0)}`}
+          Licitaciones{anioLic === null ? '' : ` ${anioLic}`}{nLic === null ? '' : ` · ${fmt(nLic, 0)}`}
         </button>
         <button type="button" className="lectura" aria-pressed={lista === 'proyectos'} onClick={() => cambiar('proyectos')}>
           Proyectos SEIA{nProy === null ? '' : ` · ${nProy}`}

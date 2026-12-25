@@ -2,7 +2,21 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { MULTIPLICADORES_BASE, leerDemografia, proyectarDemografia } from './demografia'
-import { CORTES_OCUPACION, bandaOcupacion, estadoOcupacion, frecuenciaSaturacion, serieOcupacion, simular, simularReplicas, type OpcionesAbm, type ParametrosAbm, type ResultadoAbm } from './mudanzasAbm'
+import {
+  CORTES_OCUPACION,
+  bandaOcupacion,
+  estadoOcupacion,
+  frecuenciaSaturacion,
+  hidratarCompacta,
+  leerParametrosAbm,
+  serieOcupacion,
+  simular,
+  simularReplicas,
+  simularReplicasCompacto,
+  type OpcionesAbm,
+  type ParametrosAbm,
+  type ResultadoAbm,
+} from './mudanzasAbm'
 
 const ruta = fileURLToPath(new URL('../../public/datos/demografia.json', import.meta.url))
 const datos = leerDemografia(JSON.parse(readFileSync(ruta, 'utf-8')))
@@ -265,5 +279,81 @@ describe('estadoOcupacion', () => {
   it('puts the map cuts where the medians fall, so full and overfull share the top level', () => {
     expect(CORTES_OCUPACION.at(-1)).toBeLessThan(100)
     expect(CORTES_OCUPACION).toContain(97)
+  })
+})
+
+describe('simularReplicasCompacto + hidratarCompacta', () => {
+  const paramsCap: ParametrosAbm = {
+    ...datos,
+    capacidad_inicial: datos.poblacion_inicial.map((p) => p * 1.01),
+    stock_extranjero: datos.poblacion_inicial.map((_, i) => (i % 3 === 0 ? 5000 : 1000)),
+    phi: 1.2,
+  }
+
+  it.each(['fijo', 'redes'] as const)('matches simularReplicas in %s mode', (modoExtranjero) => {
+    const opts: OpcionesAbm = { semilla: 17, tamanoGrupo: 500, modoExtranjero }
+    const full = simularReplicas(paramsCap, opts, 5)
+    const compact = simularReplicasCompacto(paramsCap, opts, 5)
+    const hydrated = hidratarCompacta(compact)
+
+    expect(compact.total).toEqual(full.total)
+    expect(hydrated).toHaveLength(full.corridas.length)
+    for (let k = 0; k < full.corridas.length; k++) {
+      expect(hydrated[k]!.saturadas).toEqual(full.corridas[k]!.saturadas)
+      for (let t = 0; t < datos.anios.length; t++) {
+        for (let j = 0; j < n; j++) {
+          const got = hydrated[k]!.ocupacion[t]![j]
+          const want = full.corridas[k]!.ocupacion[t]![j]
+          expect(got).not.toBeNull()
+          expect(got!).toBeCloseTo(want!, 5)
+        }
+      }
+    }
+  })
+
+  it('preserves zero-capacity occupancy as 0 (or Infinity) instead of null', () => {
+    const cap = datos.poblacion_inicial.map((p) => p * 1.2)
+    const pob = datos.poblacion_inicial.slice()
+    pob[0] = 0
+    cap[0] = 0
+    cap[1] = 0
+    const p: ParametrosAbm = { ...datos, poblacion_inicial: pob, capacidad_inicial: cap }
+    const opts: OpcionesAbm = { semilla: 4, tamanoGrupo: 500, modoExtranjero: 'fijo' }
+    const full = simularReplicas(p, opts, 2)
+    const hydrated = hidratarCompacta(simularReplicasCompacto(p, opts, 2))
+    expect(full.corridas[0]!.ocupacion[0]![0]).toBe(0)
+    expect(hydrated[0]!.ocupacion[0]![0]).toBe(0)
+    expect(full.corridas[0]!.ocupacion[0]![1]).toBe(Infinity)
+    expect(hydrated[0]!.ocupacion[0]![1]).toBe(Infinity)
+
+    const unlimited = hidratarCompacta(simularReplicasCompacto({ ...datos }, opts, 1))
+    expect(unlimited[0]!.ocupacion[0]!.every((v) => v === null)).toBe(true)
+  })
+})
+
+describe('leerParametrosAbm', () => {
+  it('rejects non-finite phi and negative or non-finite ABM vectors', () => {
+    const raw = JSON.parse(readFileSync(ruta, 'utf-8')) as Record<string, unknown>
+    const ok = datos.poblacion_inicial.map(() => 100)
+    const neg = ok.slice()
+    neg[0] = -1
+    const bad = ok.slice()
+    bad[0] = NaN
+
+    const parsed = leerParametrosAbm({
+      ...raw,
+      abm: {
+        capacidad_inicial: neg,
+        permisos_anuales: bad,
+        personas_por_vivienda: neg,
+        stock_extranjero: bad,
+        phi: Infinity,
+      },
+    })
+    expect(parsed.capacidad_inicial).toBeUndefined()
+    expect(parsed.permisos_anuales).toBeUndefined()
+    expect(parsed.personas_por_vivienda).toBeUndefined()
+    expect(parsed.stock_extranjero).toBeUndefined()
+    expect(parsed.phi).toBeUndefined()
   })
 })

@@ -16,6 +16,7 @@ import csv
 import json
 import sys
 import unicodedata
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -82,6 +83,7 @@ def main() -> int:
     salida = {
         "meta": {
             "anio": ANIO,
+            "generado": date.today().isoformat(),
             "fuente": "RETC 2023, fuentes difusas (MMA): MP2,5 de leña residencial urbana y rural",
             "zonas": "D.S. 31/2016 (PPDA RM), art. 73",
             "poblacion": "Población 2024 (data/comunas_rm.csv)",

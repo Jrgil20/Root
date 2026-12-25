@@ -46,11 +46,27 @@ const f = (n: number) => n.toFixed(5)
 
 /** Ruta SVG de anillos cerrados. */
 export function rutaDeAnillos(anillos: readonly Pt[][]): string {
-  return anillos.map((r) => 'M' + r.map((p) => `${f(p[0])},${f(p[1])}`).join('L') + 'Z').join('')
+  const parts: string[] = []
+  for (let a = 0; a < anillos.length; a++) {
+    const r = anillos[a]!
+    const len = r.length
+    if (len === 0) continue
+    parts.push('M', r[0]![0].toFixed(5), ',', r[0]![1].toFixed(5))
+    for (let i = 1; i < len; i++) {
+      const p = r[i]!
+      parts.push('L', p[0].toFixed(5), ',', p[1].toFixed(5))
+    }
+    parts.push('Z')
+  }
+  return parts.join('')
 }
 
 export function rutaDePoligonos(ps: readonly Poligono[]): string {
-  return ps.map((p) => rutaDeAnillos(p)).join('')
+  let out = ''
+  for (let p = 0; p < ps.length; p++) {
+    out += rutaDeAnillos(ps[p]!)
+  }
+  return out
 }
 
 /** Área con signo (fórmula del cordón). Positiva = sentido horario en pantalla (y hacia abajo). */

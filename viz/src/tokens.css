@@ -85,5 +85,5 @@
 
   /* Movimiento: salida exponencial, sin rebote */
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --t-capa: 320ms;
+  --t-capa: 0ms;
 }

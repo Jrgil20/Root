@@ -151,14 +151,21 @@ validación, despliegue, seguridad, reproducibilidad) en [`docs/decisiones-tecni
 
 ```bash
 make setup      # crea .venv e instala dependencias
-make test       # 329 pruebas del núcleo y de los datos
-make simulate   # calibra, simula y escribe viz/datos/simulacion.json (~15 s)
+make test       # 339 pruebas del núcleo, datos y manifiestos
+make simulate   # calibra, simula y escribe viz/datos/simulacion.json (~15 s; solo simular ~4,2 s)
 make validate   # prueba fuera de muestra contra sin cambio y tendencia -> docs/validacion.md
 make licitaciones-detalle  # aporte de cada licitación a la credibilidad municipal -> viz/datos/licitaciones.json
+make fuentes    # genera viz/public/datos/fuentes.json desde los manifiestos de data/
+make viz-data   # reconstruye todos los JSON offline que lee la UI (10 y 15 años, licitaciones partidas, inversión, leña y fuentes)
+make data-fetch # descarga las fuentes automáticas online (avisa cuáles son manuales o fijas)
+make refresh    # ejecuta data-fetch seguido de viz-data
 ```
 
 El sitio publicado es la landing de `web/` con la interfaz de `viz/` dentro, en `simulador/`: `npm run build`
-en `web/` construye las dos. Para ver solo el resultado en el mapa en relieve (la interfaz de `viz/`):
+en `web/` construye las dos. La animación de scroll inicial de `web/` se muestra solo en la primera visita
+(`localStorage` `root:intro-vista`; `?intro` la repite y `?directo` la salta) y al entrar a `simulador/`
+se abre directo la ventana de chat (*¿Qué quieres evaluar?*, sin splash; `Cancelar`/`Escape` o `?directo`
+llevan al mapa). Para ver solo el resultado en el mapa en relieve (la interfaz de `viz/`):
 
 ```bash
 cd viz
@@ -169,8 +176,12 @@ npm run dev     # abre la dirección que imprime, normalmente http://localhost:5
 El mapa en relieve necesita internet y WebGL; si falta alguno, la interfaz pasa sola al mapa plano
 (detalle y respaldos sin conexión en [`viz/README.md`](viz/README.md)).
 
-Para volver a descargar los datos crudos: `pip install -e ".[datos]"` y correr el script de
-`datos/` de cada fuente (ver «Fuentes de datos»).
+Guías operativas y cambios técnicos recientes:
+- Actualización de datos y tabla completa por fuente: [`docs/actualizacion-datos.md`](docs/actualizacion-datos.md).
+- Optimizaciones de rendimiento, animaciones y flujo de entrada: [`docs/optimizaciones.md`](docs/optimizaciones.md).
+
+Para volver a descargar los datos crudos: `pip install -e ".[datos]"` y usar `make data-fetch` (o el
+script de `datos/` de cada fuente; ver «Fuentes de datos»).
 
 ## Estructura
 

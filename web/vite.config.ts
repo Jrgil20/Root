@@ -4,8 +4,8 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   build: {
-    // The simulator chunk (lazy-loaded) embeds the world maps and the
-    // OpenStreetMap street extract for Santiago: ~2.5 MB by design.
+    // The lazy-loaded simulator chunk (engine-*.js) bundles the world 1:110m
+    // and RM TopoJSON layers (~200 KB, without the OSM street extract).
     chunkSizeWarningLimit: 3000,
   },
 });
